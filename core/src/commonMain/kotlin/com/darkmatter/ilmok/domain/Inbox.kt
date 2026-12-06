@@ -33,7 +33,13 @@ data class SavedView(
             issue.memberships.any { (project, section) -> project in projects && (projects[project] == null || section?.id in projects[project].orEmpty()) })
 }
 
-data class Tracked(val rule: TrackingRule, val catalog: List<Ref>, val lastSuccess: Long?, val error: String?)
+data class Tracked(
+    val rule: TrackingRule,
+    val catalog: List<Ref>,
+    val lastSuccess: Long?,
+    val error: String?,
+    val review: ProjectReviewSettings? = null,
+)
 data class SummaryRun(val id: Long, val provider: String, val prompt: String, val state: String, val result: String?, val started: Long?, val finished: Long?)
 data class Report(val issue: Issue, val detected: Long, val read: Boolean, val sources: List<String>, val runs: List<SummaryRun>)
 data class Desk(
@@ -41,6 +47,8 @@ data class Desk(
     val reports: List<Report> = emptyList(), val views: List<SavedView> = emptyList(), val selected: String = "",
     val workspace: WorkspaceKey = WorkspaceKey.allAsana,
     val defaultView: SavedView = SavedView(""),
+    val reviewHistory: Map<String, List<ReviewHistory>> = emptyMap(),
+    val reviewMemberships: Map<String, Set<String>> = emptyMap(),
 ) {
     val workspaces get() = projects.mapNotNull { it.rule.workspace }.distinctBy { it.key }.sortedBy { it.name }
 
@@ -55,5 +63,11 @@ data class Desk(
     fun workspaceProjects(scope: WorkspaceKey) = projects.filter {
         val key = it.rule.workspace?.key ?: WorkspaceKey.allAsana
         key.provider == scope.provider && (scope.id.isEmpty() || key == scope)
+    }
+
+    fun reviewOptions(issue: Issue): List<Tracked> {
+        val account = user?.id ?: return emptyList()
+        val memberships = reviewMemberships[issue.id] ?: return eligibleReviewProjects(account, issue, projects)
+        return eligibleReviewProjects(account, issue.copy(memberships = memberships.associateWith { null }), projects)
     }
 }

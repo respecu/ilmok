@@ -55,6 +55,7 @@ internal fun IssueDetail(
                 Text(body.ifEmpty { stringResource(Res.string.loading_body) }, style = MaterialTheme.typography.bodyMedium)
                 if (issue.url.startsWith("https://app.asana.com/"))
                     Action(stringResource(Res.string.open_asana), Symbol.External, { perform { uri.openUri(issue.url) } })
+                IssueCodeReview(issue, desk, actions, formatTime)
                 if (report != null && actions != null) SummarySection(report, formatTime) { prompt ->
                     perform { actions.summarize(issue.id, prompt) }
                 }

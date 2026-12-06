@@ -20,7 +20,10 @@ private enum class Page(val title: StringResource, val symbol: Symbol) {
 }
 
 @Composable
-fun App() = IlmokApp(remember { sampleDesk() })
+fun App() {
+    val result = stringResource(Res.string.review_sample_result)
+    IlmokApp(remember(result) { sampleDesk(result) }, formatTime = { kotlin.time.Instant.fromEpochMilliseconds(it).toString() })
+}
 
 @Composable
 fun IlmokApp(

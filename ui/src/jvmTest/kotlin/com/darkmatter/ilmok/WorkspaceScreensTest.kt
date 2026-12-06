@@ -13,6 +13,25 @@ import kotlin.test.*
 class WorkspaceScreensTest {
     private fun label(resource: StringResource) = runBlocking { getString(resource) }
 
+    @Test fun confirmedTrioRunsWithDisplayedSnapshotAndRoles() = runComposeUiTest {
+        val actions = FixtureActions()
+        val sample = sampleDesk()
+        val issue = sample.inbox.first()
+        setContent { IlmokApp(sample, actions) }
+        onNodeWithText(issue.title).performClick()
+        onNodeWithText(label(Res.string.review_start)).performScrollTo().performClick()
+        onNodeWithText(label(Res.string.review_trio)).performScrollTo().performClick()
+        onNodeWithText("b".repeat(40)).performScrollTo().assertExists()
+        onNodeWithText(label(Res.string.review_run)).performClick()
+        runOnIdle {
+            assertEquals("prepared-id", actions.submitted?.requestId)
+            assertEquals("confirmed body", actions.submitted?.input?.body)
+            assertEquals("b".repeat(40), actions.submitted?.commitSha)
+            assertEquals(ReviewAgent.entries.toSet(), actions.submittedRoles.keys)
+            assertTrue(actions.submittedRoles.values.all { it.isNotBlank() })
+        }
+    }
+
     @Test fun inboxFiltersApplyAndResetInTheSample() = runComposeUiTest {
         val sample = sampleDesk()
         setContent { IlmokApp(sample) }
@@ -76,6 +95,15 @@ class WorkspaceScreensTest {
     }
 
     private class FixtureActions : DeskActions {
+        var submitted: ReviewPreview? = null
+        var submittedRoles: Map<ReviewAgent, String> = emptyMap()
+        override suspend fun prepareReview(issueId: String, project: ReviewProjectKey, repositoryId: String) =
+            ReviewPreview("prepared-id", issueId, project, LocalRepository(repositoryId, "checkout", "~/sample/checkout"),
+                "b".repeat(40), ReviewIssueInput("QA", "confirmed body"), fileCount = 1)
+        override suspend fun runReview(preview: ReviewPreview, instructions: String, roles: Map<ReviewAgent, String>) {
+            submitted = preview
+            submittedRoles = roles
+        }
         var readId: String? = null
         var summary: Pair<String, String>? = null
         var saved: TrackingRule? = null

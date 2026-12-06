@@ -1,6 +1,7 @@
 package com.darkmatter.ilmok
 
 import com.darkmatter.ilmok.adapters.asana.AsanaSource
+import com.darkmatter.ilmok.agents.DesktopReviewAgentRunner
 import com.darkmatter.ilmok.application.*
 import com.darkmatter.ilmok.domain.*
 import com.darkmatter.ilmok.storage.*
@@ -19,6 +20,7 @@ class DesktopDesk(
     private val sourceFor: (String) -> AsanaSource = { AsanaSource(it) },
     private val pollMillis: Long = 60_000L,
     private val developmentToken: String? = null,
+    private val reviewRunner: CodeReviewRunner = DesktopReviewAgentRunner(),
     private val notify: suspend (ReportRow, String) -> Unit,
 ) : DeskActions, AutoCloseable {
     private val dao = db.records()
@@ -29,7 +31,8 @@ class DesktopDesk(
     private val account = MutableStateFlow("")
     val desk = MutableStateFlow(Desk())
     val status = MutableStateFlow<AppFailure?>(null)
-    private class Session(val account: String, val source: AsanaSource, val scope: CoroutineScope, val sync: SyncProject)
+    private class Session(val account: String, val source: AsanaSource, val scope: CoroutineScope, val sync: SyncProject,
+        val reviews: DesktopReviews)
     @Volatile private var current: Session? = null
 
     init {
@@ -37,7 +40,8 @@ class DesktopDesk(
             account.collectLatest { id ->
                 if (id.isEmpty()) return@collectLatest
                 db.invalidationTracker.createFlow("Profile", "ProjectRow", "TaskRow", "Membership", "ReportRow", "Origin",
-                    "ViewRow", "RunRow", "InboxLocation", "WorkspaceSelection").collect {
+                    "ViewRow", "RunRow", "InboxLocation", "WorkspaceSelection", "LocalRepositoryRow", "ProjectReviewRow",
+                    "ProjectRepositoryRow", "ReviewRequestRow", "ReviewAttemptRow").collect {
                     desk.value = dao.desk(id)
                 }
             }
@@ -90,10 +94,12 @@ class DesktopDesk(
     private suspend fun activate(id: String, source: AsanaSource) {
         current?.let { old -> old.scope.coroutineContext.job.cancelAndJoin(); old.source.close() }
         val sessionScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext.job))
-        val session = Session(id, source, sessionScope, SyncProject(sessionScope, source, dao))
+        val session = Session(id, source, sessionScope, SyncProject(sessionScope, source, dao),
+            DesktopReviews(id, source, db, reviewRunner))
         current = session
         account.value = id
         dao.recover(id, System.currentTimeMillis(), getString(Res.string.interrupted))
+        sessionScope.launch { session.reviews.processQueue() }
         sessionScope.launch {
             val polling = mutableMapOf<TrackingRule, Job>()
             db.invalidationTracker.createFlow("ProjectRow").map { dao.projects(id).map { it.rule() }.toSet() }
@@ -181,6 +187,24 @@ class DesktopDesk(
     override suspend fun summarize(id: String, prompt: String) {
         dao.retrySummary(session().account, id, prompt)
     }
+
+    private suspend fun <T> withReviews(block: suspend DesktopReviews.() -> T): T {
+        val active = session()
+        val action = active.scope.async { active.reviews.block() }
+        return try { action.await() } finally { action.cancel() }
+    }
+
+    override suspend fun attachReviewRepository(project: ReviewProjectKey) = withReviews { attach(project) }
+    override suspend fun detachReviewRepository(project: ReviewProjectKey, repositoryId: String) =
+        withReviews { detach(project, repositoryId) }
+    override suspend fun saveReviewProject(settings: ProjectReviewSettings) = withReviews { save(settings) }
+    override suspend fun prepareReview(issueId: String, project: ReviewProjectKey, repositoryId: String) =
+        withReviews { prepare(issueId, project, repositoryId) }
+    override suspend fun runReview(preview: ReviewPreview, instructions: String, roles: Map<ReviewAgent, String>) =
+        withReviews { submit(preview, instructions, roles) }
+    override suspend fun retryReview(requestId: String, agent: ReviewAgent, expectedAttempt: Int) =
+        withReviews { retry(requestId, agent, expectedAttempt) }
+
     override fun close() {
         runBlocking { scope.coroutineContext.job.cancelAndJoin() }
         current?.source?.close()

@@ -27,6 +27,33 @@ private fun Failure.resource() = when (this) {
     Failure.Pagination -> Res.string.asana_paging
     Failure.Network -> Res.string.sync_failed
     Failure.SummaryBusy -> Res.string.busy_summary
+    Failure.ReviewUnavailable -> Res.string.review_unavailable
+    Failure.ReviewDisabled -> Res.string.review_disabled
+    Failure.ReviewRepositoryUnavailable -> Res.string.review_repository_unavailable
+    Failure.ReviewInterrupted -> Res.string.interrupted
+    Failure.ReviewInvalidInput -> Res.string.review_invalid_input
+    Failure.GitMissing -> Res.string.review_git_missing
+    Failure.GitNotRepository -> Res.string.review_git_not_repository
+    Failure.GitNoCommit -> Res.string.review_git_no_commit
+    Failure.GitPathUnavailable -> Res.string.review_git_path_unavailable
+    Failure.GitCommitUnavailable -> Res.string.review_git_commit_unavailable
+    Failure.GitReadFailed -> Res.string.review_git_read_failed
+    Failure.CliUnsupported -> Res.string.review_cli_unsupported
+}
+
+internal fun Failure.reviewResource() = when (this) {
+    Failure.CliMissing -> Res.string.review_cli_missing
+    Failure.CliTimeout -> Res.string.review_cli_timeout
+    Failure.CliAuth -> Res.string.review_cli_auth
+    Failure.CliExit -> Res.string.review_cli_exit
+    Failure.CliEmpty -> Res.string.review_cli_empty
+    else -> resource()
+}
+
+internal suspend fun describeReview(error: Throwable): String {
+    val failure = error as? AppFailure ?: return getString(Res.string.unknown_error)
+    val resource = failure.reason.reviewResource()
+    return failure.argument?.let { getString(resource, it) } ?: getString(resource)
 }
 
 suspend fun describe(error: Throwable, fallback: Failure = Failure.Operation): String {

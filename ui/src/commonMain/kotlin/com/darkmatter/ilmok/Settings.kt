@@ -16,16 +16,25 @@ import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun Settings(desk: Desk, actions: DeskActions, perform: (suspend () -> Unit) -> Unit, formatTime: (Long) -> String) {
+internal fun Settings(
+    desk: Desk, actions: DeskActions, perform: (suspend () -> Unit) -> Unit,
+    formatTime: (Long) -> String,
+) {
     var browsing by remember { mutableStateOf(false) }
     var workspace by remember { mutableStateOf<Ref?>(null) }
     var project by remember { mutableStateOf<Ref?>(null) }
+    var reviewProject by remember { mutableStateOf<String?>(null) }
+    val reviewTrack = desk.projects.find { it.rule.project.id == reviewProject }
     val scroll = rememberScrollState()
-    LaunchedEffect(browsing, project?.id, workspace?.id) { scroll.scrollTo(0) }
+    LaunchedEffect(browsing, project?.id, workspace?.id, reviewProject) { scroll.scrollTo(0) }
     Column(Modifier.fillMaxSize().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(Space.regular)) {
         PageHeader(stringResource(Res.string.tracking_settings), null, art = true)
         val user = desk.user
-        if (browsing && user != null) {
+        if (reviewTrack != null) {
+            SettingsPanel(Symbol.Link, reviewTrack.rule.project.name) {
+                ReviewProjectEditor(reviewTrack, actions) { reviewProject = null }
+            }
+        } else if (browsing && user != null) {
             SettingsPanel(Symbol.Projects, project?.name ?: workspace?.name ?: stringResource(Res.string.add_project)) {
                 val p = project
                 val w = workspace
@@ -76,6 +85,7 @@ internal fun Settings(desk: Desk, actions: DeskActions, perform: (suspend () -> 
                             workspace = null; project = rule.project; browsing = true
                         })
                         TextButton({ perform { actions.disable(rule.project.id) } }) { Text(stringResource(Res.string.stop_tracking)) }
+                        Action(stringResource(Res.string.review_settings), Symbol.Link, { reviewProject = rule.project.id })
                     }
                     HorizontalDivider()
                 }
@@ -148,11 +158,11 @@ private fun Picker(label: String, values: List<Ref>, select: (Ref) -> Unit) {
 }
 
 @Composable
-private fun Check(label: String, checked: Boolean, toggle: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Checkbox, onValueChange = toggle)
+internal fun Check(label: String, checked: Boolean, enabled: Boolean = true, toggle: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = toggle)
         .heightIn(min = Layout.control).padding(horizontal = Space.tiny),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
-        Checkbox(checked, onCheckedChange = null)
+        Checkbox(checked, onCheckedChange = null, enabled = enabled)
         Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }

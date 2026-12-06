@@ -25,6 +25,41 @@ class WorkspaceStorageTest {
         connection.execSQL("PRAGMA user_version=$version")
     }
 
+    @Test fun migrateV4PreservesTrackingReportAndSummary() = runBlocking {
+        val dir = Files.createTempDirectory("ilmok-v4-review")
+        val path = dir.resolve("review.db")
+        try {
+            BundledSQLiteDriver().open(path.toString()).use { connection ->
+                createSchema(connection, 4)
+                connection.execSQL("INSERT INTO Profile VALUES ('me','Fixture')")
+                connection.execSQL("INSERT INTO ActiveAccount VALUES (1,'me')")
+                connection.execSQL("""INSERT INTO ProjectRow VALUES
+                    ('me','project','QA','{}',NULL,0,1,'Summary instructions',3,1,10,NULL,'asana','space','Workspace')""")
+                connection.execSQL("INSERT INTO Observation VALUES ('me','project','issue',10)")
+                connection.execSQL("INSERT INTO ReportRow VALUES ('me','issue','Example issue',NULL,'',10,1,'claimed')")
+                connection.execSQL("INSERT INTO RunRow VALUES (1,'me','issue','Claude Code','Summarize',0,'done',10,11,'Example summary')")
+            }
+            repeat(2) {
+                val db = IlmokDatabase.open(path)
+                try {
+                    val dao = db.records()
+                    assertEquals("me", dao.activeAccount())
+                    val desk = dao.desk("me")
+                    assertEquals(listOf("issue"), dao.seen("me", "project"))
+                    val tracked = desk.projects.single()
+                    assertEquals(3L, tracked.rule.revision)
+                    assertEquals("Summary instructions", tracked.rule.prompt)
+                    assertEquals(ProjectReviewSettings(requireNotNull(tracked.rule.reviewProjectKey())), tracked.review)
+                    val report = desk.reports.single()
+                    assertTrue(report.read)
+                    assertEquals(SummaryRun(1, "Claude Code", "Summarize", "done", "Example summary", 10, 11), report.runs.single())
+                    assertTrue(desk.reviewHistory.isEmpty())
+                    assertTrue(dao.popups("me").isEmpty())
+                } finally { db.close() }
+            }
+        } finally { dir.toFile().deleteRecursively() }
+    }
+
     @Test fun bothV2ProfilesRestoreTheSameActiveAccount() = runBlocking {
         val dir = Files.createTempDirectory("ilmok-v2-profile")
         try {

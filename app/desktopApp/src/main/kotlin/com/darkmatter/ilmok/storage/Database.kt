@@ -89,12 +89,42 @@ data class RunRow(@PrimaryKey(autoGenerate = true) val id: Long = 0, val account
 
 @Database(entities = [ProjectRow::class, Observation::class, TaskRow::class, Membership::class, ReportRow::class,
     Origin::class, ViewRow::class, Profile::class, ActiveAccount::class, RunRow::class, InboxLocation::class,
-    WorkspaceSelection::class], version = 4, exportSchema = true)
+    WorkspaceSelection::class, LocalRepositoryRow::class, ProjectReviewRow::class, ProjectRepositoryRow::class,
+    ReviewRequestRow::class, ReviewAttemptRow::class], version = 5, exportSchema = true)
 abstract class IlmokDatabase : RoomDatabase() {
     abstract fun records(): Records
     companion object {
         fun open(path: Path) = Room.databaseBuilder<IlmokDatabase>(path.toAbsolutePath().toString())
-            .addMigrations(migrateWorkspaces, migrateProfileSelection, migrateTaskFields).setDriver(BundledSQLiteDriver()).build()
+            .addMigrations(migrateWorkspaces, migrateProfileSelection, migrateTaskFields, migrateCodeReview)
+            .setDriver(BundledSQLiteDriver()).build()
+
+        private val migrateCodeReview = object : Migration(4, 5) {
+            override fun migrate(connection: SQLiteConnection) = with(connection) {
+                execSQL("CREATE TABLE LocalRepositoryRow (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, rootPath TEXT NOT NULL)")
+                execSQL("CREATE UNIQUE INDEX index_LocalRepositoryRow_rootPath ON LocalRepositoryRow(rootPath)")
+                execSQL("""CREATE TABLE ProjectReviewRow (
+                    account TEXT NOT NULL, provider TEXT NOT NULL, workspace TEXT NOT NULL, project TEXT NOT NULL,
+                    enabled INTEGER NOT NULL, defaultRepositoryId TEXT, defaultAgent TEXT NOT NULL, instructions TEXT NOT NULL,
+                    PRIMARY KEY(account,provider,workspace,project))""")
+                execSQL("""CREATE TABLE ProjectRepositoryRow (
+                    account TEXT NOT NULL, provider TEXT NOT NULL, workspace TEXT NOT NULL, project TEXT NOT NULL, repositoryId TEXT NOT NULL,
+                    PRIMARY KEY(account,provider,workspace,project,repositoryId),
+                    FOREIGN KEY(account,provider,workspace,project) REFERENCES ProjectReviewRow(account,provider,workspace,project) ON DELETE CASCADE,
+                    FOREIGN KEY(repositoryId) REFERENCES LocalRepositoryRow(id))""")
+                execSQL("CREATE INDEX index_ProjectRepositoryRow_repositoryId ON ProjectRepositoryRow(repositoryId)")
+                execSQL("""CREATE TABLE ReviewRequestRow (
+                    id TEXT NOT NULL PRIMARY KEY, account TEXT NOT NULL, provider TEXT NOT NULL, workspace TEXT NOT NULL,
+                    project TEXT NOT NULL, issueId TEXT NOT NULL, repositoryId TEXT NOT NULL, repositoryName TEXT NOT NULL,
+                    repositoryRootPath TEXT NOT NULL, commitSha TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
+                    instructions TEXT NOT NULL, createdAt INTEGER NOT NULL)""")
+                execSQL("CREATE INDEX index_ReviewRequestRow_account_provider_issueId ON ReviewRequestRow(account,provider,issueId)")
+                execSQL("""CREATE TABLE ReviewAttemptRow (
+                    requestId TEXT NOT NULL, agent TEXT NOT NULL, role TEXT NOT NULL, attempt INTEGER NOT NULL,
+                    state TEXT NOT NULL, result TEXT, failure TEXT, startedAt INTEGER, finishedAt INTEGER,
+                    PRIMARY KEY(requestId,agent,attempt), FOREIGN KEY(requestId) REFERENCES ReviewRequestRow(id) ON DELETE CASCADE)""")
+                execSQL("CREATE INDEX index_ReviewAttemptRow_state_requestId ON ReviewAttemptRow(state,requestId)")
+            }
+        }
 
         private val migrateTaskFields = object : Migration(3, 4) {
             override fun migrate(connection: SQLiteConnection) {

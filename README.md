@@ -10,7 +10,7 @@ JDK 21과 저장소의 Gradle Wrapper를 사용합니다. Windows PowerShell에�
 .\gradlew.bat :desktopApp:run
 ```
 
-macOS와 Linux에서는 `./gradlew :desktopApp:run`을 사용합니다. Windows 실행 폴더를 만들려면 `.\gradlew.bat :desktopApp:createDistributable`을 실행한 뒤 `app/desktopApp/build/compose/binaries/main/app/Ilmok/Ilmok.exe`를 엽니다. 앱에는 실행 폴더 전체가 필요합니다.
+macOS와 Linux에서는 `./gradlew :desktopApp:run`을 사용합니다. Windows 실행 폴더를 만들려면 `.\gradlew.bat --no-configuration-cache :desktopApp:createDistributable`을 실행한 뒤 `app/desktopApp/build/compose/binaries/main/app/Ilmok/Ilmok.exe`를 엽니다. 앱에는 실행 폴더 전체가 필요합니다.
 
 ## 첫 연결
 
@@ -39,6 +39,16 @@ macOS와 Linux에서는 `./gradlew :desktopApp:run`을 사용합니다. Windows 
 PC에 Claude Code를 설치하고 터미널에서 로그인한 뒤, 원하는 프로젝트에서 **새 이슈의 제목과 본문을 Claude Code로 요약**을 켜고 프롬프트를 편집합니다. 일목은 로컬 CLI에 제목·본문·지시를 표준 입력으로 전달합니다. API 요청은 사용자의 Claude Code 인증과 서비스 설정을 따릅니다. 도구가 비활성화된 비대화형 세션을 사용합니다.
 
 실행 파일을 자동으로 찾지 못하면 `ILMOK_CLAUDE_PATH`에 실제 실행 파일의 절대 경로를 설정하고 앱을 다시 엽니다. Windows에서는 `claude.exe`를 지정합니다. 여러 추적 프로젝트의 요약 허용 여부나 프롬프트가 다르면 보고함에서 지시를 확인해 개별 실행할 수 있습니다. 실행 오류와 재시도 이력은 해당 보고에 남습니다.
+
+## 저장소 기반 QA 검토
+
+1. **설정 → 추적 프로젝트 → 저장소 검토 설정**에서 로컬 Git 저장소의 루트 폴더를 연결합니다. 프로젝트마다 여러 저장소를 연결하고 기본 저장소·에이전트·검토 지시를 저장할 수 있습니다. **이 프로젝트의 수동 코드 검토 허용**을 켭니다.
+2. **업무함 → 이슈 상세 → 코드로 QA 검토**에서 이번에 쓸 프로젝트와 저장소를 선택합니다. 실행 전에 보낼 이슈 제목·본문, 기준 커밋, 파일 수와 지시를 확인합니다. **단일 검토**는 선택한 에이전트 하나를 호출합니다. **3두정 검토**는 Claude Code·Codex·Antigravity에 같은 입력을 보내고 역할별 답변을 기록합니다.
+3. 이슈 상세의 **코드 검토 이력**에서 결과를 엽니다. 새 보고가 있는 이슈는 보고함에서도 같은 이력을 확인할 수 있습니다. 실패하거나 중단된 에이전트만 원래 커밋과 이슈 내용으로 다시 실행할 수 있습니다.
+
+PC에 설치·로그인한 CLI를 사용합니다. 실행 파일을 자동으로 찾지 못하면 `ILMOK_CLAUDE_PATH`, `ILMOK_CODEX_PATH`, `ILMOK_ANTIGRAVITY_PATH` 중 해당 변수에 실행 파일의 절대 경로를 지정합니다. Windows에서는 각각 `claude.exe`, `codex.exe`, `agy.exe`를 사용합니다. 제한된 실행 모드를 지원하는 CLI 버전이 필요합니다.
+
+일목은 로컬 Git의 커밋에서 읽은 텍스트를 표준 입력으로 제공합니다. 소스·테스트 경로를 우선하며 파일당 24 KiB, 최대 96개 파일, 경로를 포함해 총 192 KiB까지 선택합니다. 미커밋 파일, 심볼릭 링크, 바이너리와 알려진 자격 증명 파일명은 제외합니다. 선택한 제공자의 서비스로 코드와 이슈가 전송될 수 있습니다. 자동 요약과 신규 이슈 알림은 기존 프로젝트 설정을 따릅니다.
 
 ## 개발과 검증
 
