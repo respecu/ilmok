@@ -36,7 +36,8 @@ class DesktopDesk(
         scope.launch {
             account.collectLatest { id ->
                 if (id.isEmpty()) return@collectLatest
-                db.invalidationTracker.createFlow("Profile", "ProjectRow", "TaskRow", "Membership", "ReportRow", "Origin", "ViewRow", "RunRow").collect {
+                db.invalidationTracker.createFlow("Profile", "ProjectRow", "TaskRow", "Membership", "ReportRow", "Origin",
+                    "ViewRow", "RunRow", "InboxLocation", "WorkspaceSelection").collect {
                     desk.value = dao.desk(id)
                 }
             }
@@ -48,17 +49,26 @@ class DesktopDesk(
                     val source = sourceFor(developmentToken)
                     try {
                         val user = source.me()
-                        dao.put(Profile(user.id, user.name, dao.profile(user.id)?.selected.orEmpty()))
+                        dao.put(Profile(user.id, user.name))
                         activate(user.id, source)
                         return@withLock
                     } catch (e: CancellationException) { source.close(); throw e }
                     catch (e: Exception) { source.close(); status.value = e as? AppFailure ?: AppFailure(Failure.Network) }
                 }
-                val id = dao.activeAccount() ?: return@withLock
+                val id = try {
+                    dao.activeAccount()
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) {
+                    status.value = AppFailure(Failure.LocalDatabaseRead)
+                    return@withLock
+                } ?: return@withLock
                 account.value = id
-                try {
-                    activate(id, sourceFor(credentials.get(id)))
-                } catch (e: Exception) { status.value = AppFailure(Failure.CredentialRead) }
+                val token = try { credentials.get(id) }
+                catch (_: Exception) {
+                    status.value = AppFailure(Failure.CredentialRead)
+                    return@withLock
+                }
+                activate(id, sourceFor(token))
             }
         }
     }
@@ -130,7 +140,15 @@ class DesktopDesk(
 
     private suspend fun session() = switching.withLock { current ?: throw AppFailure(Failure.Connect) }
     private suspend fun poll(session: Session, rule: TrackingRule): Boolean = try {
-        session.sync(rule)
+        val committed = session.sync(rule)
+        if (committed && rule.workspace == null) {
+            try {
+                val workspace = session.source.projectWorkspace(rule.project.id)
+                dao.identifyWorkspace(rule.account, rule.project.id, workspace.id, workspace.name)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* Retry legacy workspace discovery on the next successful poll. */ }
+        }
+        committed
     } catch (e: CancellationException) { throw e }
     catch (e: Exception) {
         dao.error(rule.account, rule.project.id, rule.revision, describe(e, Failure.Network))
@@ -149,8 +167,10 @@ class DesktopDesk(
         dao.save(rule, sections)
     }
     override suspend fun disable(project: String) = dao.disable(session().account, project)
-    override suspend fun select(name: String) = dao.selectView(account.value, name)
-    override suspend fun saveView(view: SavedView) = dao.saveView(account.value, view)
+    override suspend fun select(name: String, workspace: WorkspaceKey) =
+        dao.put(WorkspaceSelection(account.value, workspace.provider, workspace.id, name))
+    override suspend fun saveView(view: SavedView, workspace: WorkspaceKey) = dao.saveView(account.value, view, workspace)
+    override suspend fun selectWorkspace(workspace: WorkspaceKey) = dao.put(InboxLocation(account.value, workspace.provider, workspace.id))
     override suspend fun read(id: String) = dao.markRead(account.value, id)
     override suspend fun detail(id: String): String {
         val s = session()

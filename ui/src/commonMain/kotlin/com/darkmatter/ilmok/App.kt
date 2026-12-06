@@ -36,7 +36,11 @@ fun IlmokApp(
                 var picked by remember { mutableStateOf(if (actions == null && split) desk.inbox.firstOrNull()?.id else null) }
                 var query by remember { mutableStateOf("") }
                 var sampleView by remember { mutableStateOf("") }
+                var sampleWorkspace by remember { mutableStateOf(WorkspaceKey.allAsana) }
+                val workspace = if (actions == null) sampleWorkspace else desk.workspace
+                val sampleDefaults = remember { mutableStateMapOf<WorkspaceKey, SavedView>() }
                 var editing by remember { mutableStateOf(false) }
+                var filtering by remember { mutableStateOf(false) }
                 var message by remember { mutableStateOf("") }
                 var syncing by remember { mutableStateOf(false) }
                 val scope = rememberCoroutineScope()
@@ -49,7 +53,7 @@ fun IlmokApp(
                 fun navigate(next: Page) { page = next; picked = null; query = ""; message = "" }
                 fun selectView(name: String) {
                     navigate(Page.Inbox)
-                    if (actions == null) sampleView = name else perform { actions.select(name) }
+                    if (actions == null) sampleView = name else perform { actions.select(name, workspace) }
                 }
                 LaunchedEffect(openReport) {
                     if (openReport != null) {
@@ -60,8 +64,13 @@ fun IlmokApp(
                     }
                 }
                 val selected = if (actions == null) sampleView else desk.selected
-                val view = desk.views.find { it.name == selected } ?: SavedView("")
-                val inbox = desk.inbox.filter { view.matches(it) && it.title.contains(query, true) }
+                val sample = actions == null
+                val navigation = if (sample && workspace != WorkspaceKey.allAsana) desk.copy(views = emptyList()) else desk
+                val view = navigation.views.find { it.name == selected }
+                    ?: (if (sample) sampleDefaults[workspace] else null) ?: desk.defaultView
+                val projects = desk.workspaceProjects(workspace)
+                val workspaceInbox = remember(desk.inbox, desk.projects, workspace) { desk.workspaceInbox(workspace) }
+                val inbox = workspaceInbox.filter { view.matches(it) && it.title.contains(query, true) }
                 val reportById = remember(desk.reports) { desk.reports.associateBy { it.issue.id } }
                 val rows = if (page == Page.Inbox) inbox else desk.reports.map { it.issue }.filter { it.title.contains(query, true) }
                 val issue = rows.find { it.id == picked }
@@ -75,11 +84,11 @@ fun IlmokApp(
                 val edit: (() -> Unit)? = if (actions != null && desk.user != null) ({ editing = true }) else null
                 Row(Modifier.fillMaxSize()) {
                     if (sidebar) {
-                        Sidebar(desk, page, selected, actions != null, unread, go, ::selectView, edit)
+                        Sidebar(navigation, page, selected, actions != null, unread, go, ::selectView, edit)
                         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                     Column(Modifier.weight(1f).fillMaxHeight()) {
-                        if (!sidebar) CompactNavigation(desk, page, selected, actions != null, unread, go, ::selectView, edit)
+                        if (!sidebar) CompactNavigation(navigation, page, selected, actions != null, unread, go, ::selectView, edit)
                         Column(Modifier.fillMaxSize().padding(if (sidebar) Space.large else Space.medium),
                             verticalArrangement = Arrangement.spacedBy(Space.regular)) {
                             val banner = message.ifBlank { status }
@@ -90,14 +99,15 @@ fun IlmokApp(
                                 if (split || issue == null) {
                                     val subtitle = when {
                                         page == Page.Reports -> stringResource(Res.string.unread_total, unread)
-                                        desk.projects.isNotEmpty() -> stringResource(Res.string.project_total, desk.projects.size)
+                                        projects.isNotEmpty() -> stringResource(Res.string.project_total, projects.size)
                                         else -> null
                                     }
                                     PageHeader(title, subtitle, art = sidebar)
                                 }
                                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.regular)) {
                                     if (split || issue == null) {
-                                        TaskList(Modifier.weight(1f), desk, rows, if (page == Page.Reports) reportById else null,
+                                        TaskList(Modifier.weight(1f), if (page == Page.Inbox) desk.copy(projects = projects) else desk,
+                                            rows, if (page == Page.Reports) reportById else null,
                                             picked, query, { query = it }, formatTime, syncing,
                                             sync = if (actions != null && desk.user != null) ({
                                                 if (!syncing) {
@@ -105,6 +115,15 @@ fun IlmokApp(
                                                     perform { try { actions.sync() } finally { syncing = false } }
                                                 }
                                             }) else null, openSettings = if (actions != null) ({ navigate(Page.Settings) }) else null,
+
+                                            filters = if (page == Page.Inbox && desk.user != null) ({
+                                                InboxFilterBar(desk.workspaces, workspace, view != SavedView(view.name), { next ->
+                                                    navigate(Page.Inbox)
+                                                    if (actions == null) { sampleWorkspace = next; sampleView = "" }
+                                                    else perform { actions.selectWorkspace(next) }
+                                                }, { filtering = true })
+                                                if (view.providerFilters.isNotEmpty()) Notice(stringResource(Res.string.retired_filters))
+                                            }) else null,
                                             select = { id ->
                                                 picked = id
                                                 if (page == Page.Reports) perform { actions?.read(id) }
@@ -120,8 +139,15 @@ fun IlmokApp(
                         }
                     }
                 }
-                if (editing && actions != null) ViewEditor(desk, view, { editing = false }) { newView ->
-                    perform { actions.saveView(newView); editing = false; navigate(Page.Inbox) }
+                if (editing || filtering) key(workspace) {
+                    ViewEditor(projects, workspaceInbox, view, editing, { editing = false; filtering = false }) { edited ->
+                        val newView = if (editing) edited else edited.copy(name = "")
+                        perform {
+                            if (actions != null) actions.saveView(newView, workspace)
+                            else { sampleDefaults[workspace] = newView; sampleView = "" }
+                            editing = false; filtering = false; navigate(Page.Inbox)
+                        }
+                    }
                 }
             }
         }

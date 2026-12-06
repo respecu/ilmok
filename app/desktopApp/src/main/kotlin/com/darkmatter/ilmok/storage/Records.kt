@@ -21,13 +21,19 @@ abstract class Records : TrackingStore {
 
     @Transaction
     open suspend fun signIn(user: Ref) {
-        put(Profile(user.id, user.name, profile(user.id)?.selected.orEmpty()))
+        put(Profile(user.id, user.name))
         put(ActiveAccount(account = user.id))
     }
     @Query("SELECT * FROM Profile WHERE account=:a")
     abstract suspend fun profile(a: String): Profile?
-    @Query("UPDATE Profile SET selected=:name WHERE account=:a")
-    abstract suspend fun selectView(a: String, name: String)
+    @Upsert abstract suspend fun put(location: InboxLocation)
+    @Upsert abstract suspend fun put(selection: WorkspaceSelection)
+    @Query("SELECT * FROM InboxLocation WHERE account=:a")
+    abstract suspend fun location(a: String): InboxLocation?
+    @Query("SELECT selected FROM WorkspaceSelection WHERE account=:a AND provider=:provider AND workspace=:workspace")
+    abstract suspend fun selected(a: String, provider: String, workspace: String): String?
+    @Query("UPDATE ProjectRow SET workspaceId=:id, workspaceName=:name WHERE account=:a AND project=:p AND workspaceId IS NULL")
+    abstract suspend fun identifyWorkspace(a: String, p: String, id: String, name: String)
     @Query("UPDATE ProjectRow SET active=0, revision=revision+1 WHERE account=:a AND project=:p")
     abstract suspend fun disable(a: String, p: String)
     @Query("UPDATE ProjectRow SET error=:message WHERE account=:a AND project=:p AND revision=:rev AND active=1")
@@ -60,8 +66,8 @@ abstract class Records : TrackingStore {
     @Query("UPDATE ReportRow SET isRead=1 WHERE account=:a AND issue=:id")
     abstract suspend fun markRead(a: String, id: String)
     @Upsert abstract suspend fun put(view: ViewRow)
-    @Query("SELECT * FROM ViewRow WHERE account=:a ORDER BY name")
-    abstract suspend fun views(a: String): List<ViewRow>
+    @Query("SELECT * FROM ViewRow WHERE account=:a AND provider=:provider AND workspace=:workspace ORDER BY name")
+    abstract suspend fun views(a: String, provider: String, workspace: String): List<ViewRow>
     @Insert abstract suspend fun enqueue(run: RunRow): Long
     @Query("SELECT EXISTS(SELECT 1 FROM RunRow WHERE account=:account AND issue=:issue AND state IN ('queued', 'running'))")
     abstract suspend fun isSummaryPending(account: String, issue: String): Boolean
@@ -87,7 +93,8 @@ abstract class Records : TrackingStore {
         val old = project(rule.account, rule.project.id)
         put(ProjectRow(rule.account, rule.project.id, rule.project.name, Json.encodeToString(sections.associate { it.id to it.name }),
             rule.sections?.let { Json.encodeToString(it) }, rule.popup, rule.ai, rule.prompt, (old?.revision ?: 0) + 1,
-            success = old?.success.takeIf { old?.active == true }))
+            success = old?.success.takeIf { old?.active == true }, provider = rule.workspace?.key?.provider ?: old?.provider ?: "asana",
+            workspaceId = rule.workspace?.key?.id ?: old?.workspaceId, workspaceName = rule.workspace?.name ?: old?.workspaceName))
     }
 
     @Transaction
@@ -104,7 +111,7 @@ abstract class Records : TrackingStore {
         // Keep assigned tasks from every section so a scope or view edit can be shown immediately.
         val current = issues.associateBy { it.id }.values
         val assigned = current.filter { it.assignee == a }
-        tasks(assigned.map { TaskRow(a, it.id, it.title, it.completed, it.due, it.url) })
+        tasks(assigned.map { TaskRow.from(a, it) })
         insertMembers(current.map {
             val section = it.memberships[p]
             Membership(a, p, it.id, section?.id, section?.name)
@@ -124,9 +131,10 @@ abstract class Records : TrackingStore {
     }
 
     @Transaction
-    open suspend fun saveView(a: String, view: SavedView) {
-        put(ViewRow(a, view.name, Json.encodeToString(view.projects), view.completed))
-        selectView(a, view.name)
+    open suspend fun saveView(a: String, view: SavedView, scope: WorkspaceKey = WorkspaceKey.allAsana) {
+        put(ViewRow(a, scope.provider, scope.id, view.name, Json.encodeToString(view.projects), view.completed,
+            view.due.mode.name, view.due.date, Json.encodeToString(view.providerFilters), Json.encodeToString(view.fieldSelections)))
+        put(WorkspaceSelection(a, scope.provider, scope.id, view.name))
     }
 
     @Transaction
@@ -142,7 +150,7 @@ abstract class Records : TrackingStore {
             val matches = memberships[row.issue] ?: return@mapNotNull null
             Issue(row.issue, row.title, a, row.completed, matches.associate {
                 it.project to it.section?.let { id -> Ref(id, it.sectionName.orEmpty()) }
-            }, row.due, row.url)
+            }, row.due, row.url, row.decodedFields())
         }.sortedBy { it.title }
         val origins = origins(a).groupBy { it.issue }
         val history = runs(a).groupBy { it.issue }
@@ -151,7 +159,11 @@ abstract class Records : TrackingStore {
                 origins[it.issue].orEmpty().map { source -> source.name },
                 history[it.issue].orEmpty().map { r -> SummaryRun(r.id, r.provider, r.prompt, r.state, r.result, r.started, r.finished) })
         }
-        return Desk(Ref(a, profile.name), tracks, inbox, reports,
-            views(a).map { SavedView(it.name, Json.decodeFromString(it.projects), it.completed) }, profile.selected)
+        val location = location(a)
+        val scope = location?.let { WorkspaceKey(it.provider, it.workspace) }
+            ?.takeIf { key -> tracks.any { it.rule.workspace?.key == key } } ?: WorkspaceKey.allAsana
+        val saved = views(a, scope.provider, scope.id).map { it.view() }
+        return Desk(Ref(a, profile.name), tracks, inbox, reports, saved.filter { it.name.isNotEmpty() },
+            selected(a, scope.provider, scope.id).orEmpty(), scope, saved.find { it.name.isEmpty() } ?: SavedView(""))
     }
 }

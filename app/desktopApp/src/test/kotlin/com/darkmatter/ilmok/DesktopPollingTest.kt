@@ -49,6 +49,7 @@ class DesktopPollingTest {
         server.createContext("/") { request ->
             val data = when (request.requestURI.path) {
                 "/users/me" -> """{"gid":"me","name":"테스트 사용자"}"""
+                "/projects/p" -> """{"workspace":{"gid":"workspace","name":"Fixture workspace"}}"""
                 "/projects/p/tasks" -> (1..count.get()).joinToString(",", "[", "]") { task(it) }
                 else -> task(request.requestURI.path.substringAfterLast('/').toInt())
             }
@@ -90,7 +91,7 @@ class DesktopPollingTest {
                 model.select("")
                 model.close()
                 model = open()
-                model.desk.first { it.inbox.size == 2 && it.reports.single().read }
+                model.desk.first { it.workspaces.singleOrNull()?.key == WorkspaceKey.asana("workspace") && it.inbox.size == 2 && it.reports.single().read }
                 model.sync()
                 assertEquals(1, sent.size)
                 assertEquals(2, attempts.get())

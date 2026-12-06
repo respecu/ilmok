@@ -13,6 +13,31 @@ import kotlin.test.*
 class WorkspaceScreensTest {
     private fun label(resource: StringResource) = runBlocking { getString(resource) }
 
+    @Test fun inboxFiltersApplyAndResetInTheSample() = runComposeUiTest {
+        val sample = sampleDesk()
+        setContent { IlmokApp(sample) }
+        onNodeWithText(label(Res.string.inbox_filters)).performClick()
+        onNodeWithText(label(Res.string.no_deadline)).performScrollTo().performClick()
+        onNodeWithText(label(Res.string.apply_filters)).performClick()
+        onNodeWithText(label(Res.string.no_matches)).assertExists()
+        onNodeWithText(label(Res.string.filters_active)).performClick()
+        onNodeWithText(label(Res.string.reset_filters)).performScrollTo().performClick()
+        onNodeWithText(label(Res.string.apply_filters)).performClick()
+        onNodeWithText(sample.inbox.first().title).assertExists()
+    }
+
+    @Test fun selectCustomFieldByNameAndFilterOffline() = runComposeUiTest {
+        val sample = sampleDesk()
+        setContent { IlmokApp(sample) }
+        onNodeWithText(label(Res.string.inbox_filters)).performClick()
+        onNodeWithText(label(Res.string.add_filter)).performScrollTo().performClick()
+        onNodeWithText("우선순위").performClick()
+        onNodeWithText("높음").performClick()
+        onNodeWithText(label(Res.string.apply_filters)).performClick()
+        onNodeWithText(sample.inbox[1].title).assertExists()
+        onNodeWithText(sample.inbox[2].title).assertDoesNotExist()
+    }
+
     @Test fun reportSelectionReadsTheIssueAndRetriesItsSummary() = runComposeUiTest {
         val actions = FixtureActions()
         val desk = sampleDesk()
@@ -44,6 +69,7 @@ class WorkspaceScreensTest {
         runOnIdle {
             val saved = assertNotNull(actions.saved)
             assertEquals("project", saved.project.id)
+            assertEquals(WorkspaceKey.asana("workspace"), saved.workspace?.key)
             assertEquals(setOf("section"), saved.sections)
             assertFalse(saved.popup)
         }
@@ -62,8 +88,9 @@ class WorkspaceScreensTest {
         override suspend fun save(rule: TrackingRule, sections: List<Ref>) { saved = rule }
         override suspend fun connect(token: String) = error("Unexpected connection")
         override suspend fun disable(project: String) = error("Unexpected project removal")
-        override suspend fun select(name: String) = error("Unexpected view selection")
-        override suspend fun saveView(view: SavedView) = error("Unexpected view change")
+        override suspend fun select(name: String, workspace: WorkspaceKey) = error("Unexpected view selection")
+        override suspend fun saveView(view: SavedView, workspace: WorkspaceKey) = error("Unexpected view change")
+        override suspend fun selectWorkspace(workspace: WorkspaceKey) = error("Unexpected workspace change")
         override suspend fun sync() = error("Unexpected sync")
     }
 }

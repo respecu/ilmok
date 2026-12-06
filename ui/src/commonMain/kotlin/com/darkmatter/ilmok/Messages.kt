@@ -9,6 +9,7 @@ private fun Failure.resource() = when (this) {
     Failure.Operation -> Res.string.unknown_error
     Failure.Connect -> Res.string.connect_first
     Failure.CredentialRead -> Res.string.vault_read
+    Failure.LocalDatabaseRead -> Res.string.local_database_read
     Failure.CredentialWrite -> Res.string.vault_write
     Failure.Popup -> Res.string.popup_failed
     Failure.Reassigned -> Res.string.not_assigned

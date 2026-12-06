@@ -2,6 +2,17 @@ package com.darkmatter.ilmok.domain
 
 data class Ref(val id: String, val name: String)
 
+data class IssueField(val name: String, val values: Map<String, String>)
+
+data class WorkspaceKey(val provider: String, val id: String) {
+    companion object {
+        val allAsana = WorkspaceKey("asana", "")
+        fun asana(id: String) = WorkspaceKey("asana", id)
+    }
+}
+
+data class Workspace(val key: WorkspaceKey, val name: String)
+
 data class Issue(
     val id: String,
     val title: String,
@@ -10,6 +21,7 @@ data class Issue(
     val memberships: Map<String, Ref?>,
     val due: String? = null,
     val url: String = "",
+    val fields: Map<String, IssueField> = emptyMap(),
 )
 
 data class TrackingRule(
@@ -20,6 +32,7 @@ data class TrackingRule(
     val ai: Boolean = false,
     val prompt: String = "",
     val revision: Long = 0,
+    val workspace: Workspace? = null,
 )
 
 data class Snapshot(val observed: Set<String>, val mine: List<Issue>, val candidates: List<Issue>)

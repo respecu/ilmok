@@ -28,6 +28,7 @@ dependencies {
 }
 
 ksp { arg("room.schemaLocation", layout.projectDirectory.dir("schemas").asFile.path) }
+sourceSets.test { resources.srcDir("schemas") }
 
 compose.desktop {
     application {

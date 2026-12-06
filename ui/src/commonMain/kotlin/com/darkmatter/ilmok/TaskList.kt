@@ -23,7 +23,8 @@ internal fun location(issue: Issue, desk: Desk) = issue.memberships.entries.join
 internal fun TaskList(
     modifier: Modifier, desk: Desk, rows: List<Issue>, reports: Map<String, Report>?,
     selected: String?, query: String, changeQuery: (String) -> Unit, formatTime: (Long) -> String,
-    syncing: Boolean, sync: (() -> Unit)?, openSettings: (() -> Unit)?, select: (String) -> Unit,
+    syncing: Boolean, sync: (() -> Unit)?, openSettings: (() -> Unit)?,
+    filters: (@Composable () -> Unit)?, select: (String) -> Unit,
 ) {
     Panel(modifier.fillMaxHeight()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -44,13 +45,14 @@ internal fun TaskList(
                 if (!inlineSearch) Box(Modifier.fillMaxWidth().padding(start = Space.regular, end = Space.regular, bottom = Space.medium)) {
                     SearchBox(query, changeQuery, stringResource(Res.string.search_title), Modifier.fillMaxWidth())
                 }
+                filters?.invoke()
                 if (rows.isEmpty()) {
                     val empty = when {
                         query.isNotBlank() -> Res.string.no_search_results
                         reports != null -> Res.string.empty_reports
                         desk.user == null -> Res.string.connect_first
                         desk.projects.isEmpty() -> Res.string.track_first
-                        desk.projects.any { it.lastSuccess == null && it.error == null } -> Res.string.initial_sync
+                        desk.projects.all { it.lastSuccess == null } && desk.projects.any { it.error == null } -> Res.string.initial_sync
                         else -> Res.string.no_matches
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

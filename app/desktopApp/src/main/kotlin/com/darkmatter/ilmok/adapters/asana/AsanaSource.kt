@@ -2,6 +2,7 @@ package com.darkmatter.ilmok.adapters.asana
 
 import com.darkmatter.ilmok.application.*
 import com.darkmatter.ilmok.domain.*
+import com.darkmatter.ilmok.asana.AsanaFields
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.request.*
@@ -13,6 +14,12 @@ import kotlinx.serialization.json.*
 import java.util.concurrent.atomic.AtomicLong
 
 private const val Fields = "gid,name,completed,assignee.gid,memberships.project.gid,memberships.section.gid,memberships.section.name,due_on,permalink_url"
+private const val TaskFields = "$Fields,tags.gid,tags.name,resource_subtype,parent.gid"
+private const val CustomFields = "custom_fields.gid,custom_fields.name,custom_fields.resource_subtype,custom_fields.display_value," +
+    "custom_fields.enum_value.gid,custom_fields.enum_value.name,custom_fields.multi_enum_values.gid,custom_fields.multi_enum_values.name," +
+    "custom_fields.text_value,custom_fields.number_value,custom_fields.date_value,custom_fields.people_value.gid," +
+    "custom_fields.people_value.name,custom_fields.reference_value.gid,custom_fields.reference_value.name"
+
 private fun JsonObject.string(key: String) = this[key]?.jsonPrimitive?.contentOrNull
 private fun JsonObject.ref() = Ref(getValue("gid").jsonPrimitive.content, getValue("name").jsonPrimitive.content)
 private fun JsonObject.obj(key: String) = this[key] as? JsonObject
@@ -67,7 +74,19 @@ class AsanaSource(
     override suspend fun workspaces() = pages("/workspaces", "gid,name", JsonObject::ref)
     override suspend fun projects(workspace: String) = pages("/workspaces/$workspace/projects", "gid,name", JsonObject::ref)
     override suspend fun sections(project: String) = pages("/projects/$project/sections", "gid,name", JsonObject::ref)
-    override suspend fun issues(project: String) = pages("/projects/$project/tasks", Fields, ::parseIssue)
+    override suspend fun issues(project: String): List<Issue> {
+        val path = "/projects/$project/tasks"
+        return try {
+            pages(path, "$TaskFields,$CustomFields", ::parseIssue)
+        } catch (e: AppFailure) {
+            if (e.reason != Failure.AsanaForbidden && !(e.reason == Failure.AsanaHttp && e.argument == "402")) throw e
+            // Read the full snapshot again. Never commit a mixture of partial pages.
+            pages(path, TaskFields, ::parseIssue)
+        }
+    }
+    suspend fun projectWorkspace(project: String) = request("/projects/$project", "workspace.gid,workspace.name")
+        .getValue("data").jsonObject.getValue("workspace").jsonObject.ref()
+
     override suspend fun detail(issue: String): Pair<Issue, String> {
         val data = request("/tasks/$issue", "$Fields,notes").getValue("data").jsonObject
         return parseIssue(data) to data.string("notes").orEmpty()
@@ -80,7 +99,45 @@ class AsanaSource(
             member.getValue("project").jsonObject.getValue("gid").jsonPrimitive.content to member.obj("section")?.ref()
         }
         return Issue(ref.id, ref.name, data.obj("assignee")?.string("gid"), data.getValue("completed").jsonPrimitive.boolean,
-            memberships, data.string("due_on"), data.string("permalink_url") ?: "https://app.asana.com/0/0/${ref.id}")
+            memberships, data.string("due_on"), data.string("permalink_url") ?: "https://app.asana.com/0/0/${ref.id}", taskFields(data))
     }
+    private fun taskFields(task: JsonObject): Map<String, IssueField> = buildMap {
+        (task["tags"] as? JsonArray)?.let { put(AsanaFields.tags, IssueField("", namedValues(it))) }
+        task.string("resource_subtype")?.let { put(AsanaFields.taskType, IssueField("", mapOf(it to it))) }
+        if ("parent" in task) {
+            val subtask = (task.obj("parent") != null).toString()
+            put(AsanaFields.subtask, IssueField("", mapOf(subtask to subtask)))
+        }
+        for (element in task["custom_fields"] as? JsonArray ?: emptyList()) {
+            val field = element as? JsonObject ?: continue
+            val id = field.string("gid") ?: continue
+            val name = field.string("name") ?: continue
+            put(AsanaFields.custom(id), IssueField(name, customValues(field)))
+        }
+    }
+
+    private fun namedValues(items: Iterable<JsonElement>) = buildMap {
+        for (item in items) {
+            val obj = item as? JsonObject ?: continue
+            val id = obj.string("gid") ?: continue
+            put(id, obj.string("name") ?: id)
+        }
+    }
+
+    private fun customValues(field: JsonObject): Map<String, String> {
+        val display = field.string("display_value")?.takeIf { it.isNotBlank() }
+        val choices = when (field.string("resource_subtype")) {
+            "enum" -> field.obj("enum_value")?.let { listOf(it) }
+            "multi_enum" -> field["multi_enum_values"] as? JsonArray
+            "people" -> field["people_value"] as? JsonArray
+            "reference" -> field["reference_value"] as? JsonArray
+            else -> null
+        }
+        if (choices != null) return namedValues(choices)
+        val value = field.string("text_value") ?: field.string("number_value")
+            ?: field.obj("date_value")?.let { it.string("date_time") ?: it.string("date") } ?: display
+        return if (value.isNullOrBlank()) emptyMap() else mapOf(value to (display ?: value))
+    }
+
     override fun close() = http.close()
 }

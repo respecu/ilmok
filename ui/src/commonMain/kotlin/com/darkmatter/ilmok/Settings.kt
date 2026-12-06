@@ -33,7 +33,9 @@ internal fun Settings(desk: Desk, actions: DeskActions, perform: (suspend () -> 
                     p != null -> key(p.id) {
                         Catalog(stringResource(Res.string.section), p.id, { actions.sections(p.id) }) { sections ->
                             RuleEditor(user.id, p, desk.projects.find { it.rule.project.id == p.id }?.rule, sections) { rule ->
-                                perform { actions.save(rule, sections); browsing = false }
+                                val owner = w?.let { Workspace(WorkspaceKey.asana(it.id), it.name) }
+                                    ?: desk.projects.find { it.rule.project.id == p.id }?.rule?.workspace
+                                perform { actions.save(rule.copy(workspace = owner), sections); browsing = false }
                             }
                         }
                     }
@@ -58,6 +60,7 @@ internal fun Settings(desk: Desk, actions: DeskActions, perform: (suspend () -> 
                 desk.projects.forEach { track ->
                     val rule = track.rule
                     Text(rule.project.name, style = MaterialTheme.typography.titleSmall)
+                    rule.workspace?.let { Caption(it.name) }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
                         Tag(if (rule.sections == null) stringResource(Res.string.all_sections)
                             else stringResource(Res.string.section_count, rule.sections.orEmpty().size))
@@ -183,15 +186,21 @@ private fun RuleEditor(account: String, project: Ref, previous: TrackingRule?, c
 }
 
 @Composable
-internal fun ViewEditor(desk: Desk, original: SavedView, close: () -> Unit, save: (SavedView) -> Unit) {
+internal fun ViewEditor(projectList: List<Tracked>, inbox: List<Issue>, original: SavedView, named: Boolean,
+    close: () -> Unit, save: (SavedView) -> Unit) {
     var name by remember { mutableStateOf(original.name) }
     var projects by remember { mutableStateOf(original.projects) }
     var completed by remember { mutableStateOf(original.completed) }
-    AlertDialog(onDismissRequest = close, icon = { Glyph(Symbol.Bookmark) }, title = { Text(stringResource(Res.string.save_personal_view)) }, text = {
+    var due by remember { mutableStateOf(original.due) }
+    var legacy by remember { mutableStateOf(original.providerFilters) }
+    var selections by remember { mutableStateOf(original.fieldSelections) }
+    val dateNeeded = due.mode in listOf(DueMode.On, DueMode.Before, DueMode.After)
+    AlertDialog(onDismissRequest = close, icon = { Glyph(if (named) Symbol.Bookmark else Symbol.Settings) },
+        title = { Text(stringResource(if (named) Res.string.save_personal_view else Res.string.inbox_filters)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-            OutlinedTextField(name, { name = it }, label = { Text(stringResource(Res.string.view_name)) }, singleLine = true)
+            if (named) OutlinedTextField(name, { name = it }, label = { Text(stringResource(Res.string.view_name)) }, singleLine = true)
             Caption(stringResource(Res.string.view_all_projects))
-            desk.projects.forEach { track ->
+            projectList.forEach { track ->
                 val id = track.rule.project.id
                 Check(track.rule.project.name, id in projects) { projects = if (it) projects + (id to null) else projects - id }
                 if (id in projects) {
@@ -212,8 +221,29 @@ internal fun ViewEditor(desk: Desk, original: SavedView, close: () -> Unit, save
                     FilterChip(completed == value, { completed = value }, { Text(stringResource(label)) })
                 }
             }
+            Caption(stringResource(Res.string.deadline))
+            val modes = listOf(DueMode.Any to Res.string.all_tasks, DueMode.On to Res.string.date_on,
+                DueMode.Before to Res.string.date_before, DueMode.After to Res.string.date_after, DueMode.Missing to Res.string.no_deadline)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                modes.forEach { (mode, label) ->
+                    FilterChip(due.mode == mode, { due = due.copy(mode = mode) }, { Text(stringResource(label)) })
+                }
+            }
+            if (dateNeeded) OutlinedTextField(due.date, { due = due.copy(date = it.trim()) }, singleLine = true,
+                label = { Text(stringResource(Res.string.iso_date)) }, isError = due.date.isNotBlank() && !validFilterDate(due.date))
+            HorizontalDivider()
+            LocalFieldFilters(inbox, selections) { selections = it }
+            if (legacy.isNotEmpty()) {
+                Caption(stringResource(Res.string.retired_filters))
+                TextButton({ legacy = emptyMap() }) { Text(stringResource(Res.string.remove_retired_filters)) }
+            }
+            TextButton({ projects = emptyMap(); completed = false; due = DueFilter(); selections = emptyMap(); legacy = emptyMap() }) {
+                Text(stringResource(Res.string.reset_filters))
+            }
         }
     }, confirmButton = {
-        Action(stringResource(Res.string.save), Symbol.Check, { save(SavedView(name.trim(), projects, completed)) }, primary = true, enabled = name.isNotBlank())
+        Action(stringResource(if (named) Res.string.save else Res.string.apply_filters), Symbol.Check, {
+            save(SavedView(name.trim(), projects, completed, if (dateNeeded) due else DueFilter(due.mode), legacy, selections))
+        }, primary = true, enabled = (!named || name.isNotBlank()) && (!dateNeeded || validFilterDate(due.date)))
     }, dismissButton = { TextButton(close) { Text(stringResource(Res.string.cancel)) } })
 }

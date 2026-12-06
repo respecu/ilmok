@@ -44,6 +44,11 @@ internal fun IssueDetail(
                 val path = report?.sources?.joinToString(" · ") ?: location(issue, desk)
                 if (path.isNotBlank()) DetailProperty(Symbol.Projects, path)
                 issue.due?.let { DetailProperty(Symbol.Calendar, stringResource(Res.string.date_due, it)) }
+                for ((key, field) in issue.fields) {
+                    val values = field.values.values.map { fieldValue(key, it) }
+                    if (values.isNotEmpty()) Caption(stringResource(Res.string.field_and_value,
+                        fieldName(key, field.name), values.joinToString(", ")))
+                }
                 report?.let { DetailProperty(Symbol.Clock, stringResource(Res.string.detected, formatTime(it.detected))) }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Caption(stringResource(Res.string.description))
