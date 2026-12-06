@@ -94,7 +94,38 @@ class WorkspaceScreensTest {
         }
     }
 
-    private class FixtureActions : DeskActions {
+    @Test fun settingsChecksAgentOnRegistrationAndEveryVisit() = runComposeUiTest {
+        var stored: AgentConnection? = null
+        val checked = mutableListOf<ReviewAgent>()
+        val connections = object : AgentConnections {
+            override suspend fun configured() = listOfNotNull(stored)
+            override suspend fun save(connection: AgentConnection): AgentConnection {
+                stored = connection
+                return connection
+            }
+            override suspend fun check(agent: ReviewAgent): AgentConnectionStatus {
+                checked += agent
+                return if (checked.size == 1) AgentConnectionStatus.SignInRequired else AgentConnectionStatus.SignedIn
+            }
+        }
+        setContent { IlmokApp(sampleDesk().copy(projects = emptyList()), FixtureActions(connections)) }
+        onNodeWithText(label(Res.string.settings)).performClick()
+        onNodeWithText(label(Res.string.agent_add)).performScrollTo().performClick()
+        onNodeWithText(label(Res.string.save)).performScrollTo().performClick()
+        onNodeWithText(label(Res.string.agent_automatic_path)).performScrollTo().assertIsDisplayed()
+        onNodeWithText(label(Res.string.agent_check_sign_in_required)).performScrollTo().assertIsDisplayed()
+
+        onNodeWithText(label(Res.string.inbox)).performClick()
+        onNodeWithText(label(Res.string.settings)).performClick()
+        onNodeWithText(label(Res.string.agent_check_signed_in)).performScrollTo().assertIsDisplayed()
+        onNodeWithText(label(Res.string.agent_check)).performScrollTo().performClick()
+        runOnIdle {
+            assertEquals(AgentConnection(ReviewAgent.CLAUDE), stored)
+            assertEquals(List(3) { ReviewAgent.CLAUDE }, checked)
+        }
+    }
+
+    private class FixtureActions(override val agentConnections: AgentConnections? = null) : DeskActions {
         var submitted: ReviewPreview? = null
         var submittedRoles: Map<ReviewAgent, String> = emptyMap()
         override suspend fun prepareReview(issueId: String, project: ReviewProjectKey, repositoryId: String) =

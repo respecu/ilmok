@@ -13,7 +13,7 @@ import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 
 class DesktopReviewAgentRunner(
-    private val command: (ReviewAgent) -> List<String> = ::reviewCommand,
+    private val command: (ReviewAgent) -> List<String> = ::defaultAgentCommand,
     private val timeoutMs: Long = 120_000L,
 ) : CodeReviewRunner {
     @OptIn(ExperimentalPathApi::class)
@@ -41,13 +41,7 @@ class DesktopReviewAgentRunner(
                         "--input-format", "stream-json", "--output-format", "stream-json")
                 }
                 val builder = ProcessBuilder(executable + arguments).directory(directory.toFile()).apply {
-                    replaceEnvironment(System.getenv(), processEnvironment + setOf("HOME", "USERPROFILE", "APPDATA",
-                        "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "DBUS_SESSION_BUS_ADDRESS",
-                        "XDG_RUNTIME_DIR") + when (attempt.agent) {
-                        ReviewAgent.CLAUDE -> setOf("CLAUDE_CONFIG_DIR")
-                        ReviewAgent.CODEX -> setOf("CODEX_HOME")
-                        ReviewAgent.ANTIGRAVITY -> emptySet()
-                    })
+                    replaceEnvironment(System.getenv(), agentEnvironment(attempt.agent))
                 }
                 val input = if (agy) buildJsonObject {
                     put("event", "user")
@@ -127,21 +121,4 @@ class DesktopReviewAgentRunner(
         }
         return AppFailure(reason)
     }
-}
-
-private fun reviewCommand(agent: ReviewAgent): List<String> {
-    val environment = System.getenv()
-    val home = Path.of(System.getProperty("user.home"))
-    val (name, override) = when (agent) {
-        ReviewAgent.CLAUDE -> "claude" to "ILMOK_CLAUDE_PATH"
-        ReviewAgent.CODEX -> "codex" to "ILMOK_CODEX_PATH"
-        ReviewAgent.ANTIGRAVITY -> "agy" to "ILMOK_ANTIGRAVITY_PATH"
-    }
-    val directories = buildList {
-        add(home.resolve(".local/bin"))
-        if (agent == ReviewAgent.ANTIGRAVITY) environment["LOCALAPPDATA"]?.let { add(Path.of(it, "agy", "bin")) }
-        if (agent == ReviewAgent.CLAUDE) environment["APPDATA"]?.let { add(Path.of(it, "npm/node_modules/@anthropic-ai/claude-code/bin")) }
-    }
-    val binary = installedExecutable(name, environment, override, directories) ?: throw AppFailure(Failure.CliMissing)
-    return listOf(binary.toString())
 }

@@ -204,4 +204,23 @@
     <string name="review_cli_exit">The CLI failed.</string>
     <string name="review_cli_empty">The CLI returned an empty response.</string>
     <string name="review_sample_result">The receipt link appears after the payment response. Check checkout/ReceiptLink.kt for responses with a missing receipt ID, and test that the link appears once after retrying payment.</string>
+    <string name="agent_connections">Agent connections</string>
+    <string name="agent_connections_used_by_features">Issue summaries and repository QA reviews use the executables configured here.</string>
+    <string name="agent_add">Add agent</string>
+    <string name="agent_edit">Edit agent</string>
+    <string name="agent_provider">Agent</string>
+    <string name="agent_executable_path">Executable path</string>
+    <string name="agent_automatic_path_hint">Enter an absolute path or leave it blank for automatic detection.</string>
+    <string name="agent_automatic_path">Automatic detection</string>
+    <string name="agent_loading">Loading agent settings</string>
+    <string name="agent_check">Check connection</string>
+    <string name="agent_checking">Checking connection</string>
+    <string name="agent_check_missing">CLI not found</string>
+    <string name="agent_check_unresponsive">CLI did not respond</string>
+    <string name="agent_check_signed_in">CLI sign-in detected</string>
+    <string name="agent_check_sign_in_required">CLI sign-in required</string>
+    <string name="agent_check_sign_in_unverified">CLI available · sign-in unverified</string>
+    <string name="agent_path_invalid">Enter an absolute path to the executable.</string>
+    <string name="agent_settings_read_error">Could not read agent connection settings.</string>
+    <string name="agent_settings_write_error">Could not save agent connection settings.</string>
 </resources>

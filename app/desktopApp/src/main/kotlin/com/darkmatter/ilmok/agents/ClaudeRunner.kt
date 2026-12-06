@@ -1,26 +1,15 @@
 package com.darkmatter.ilmok.agents
 
 import com.darkmatter.ilmok.application.*
+import com.darkmatter.ilmok.domain.ReviewAgent
 import kotlinx.coroutines.*
-import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
-import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 
-private fun claudeCommand(): List<String> {
-    System.getenv("ILMOK_CLAUDE_PATH")?.takeIf { it.isNotBlank() }?.let { return listOf(it) }
-    val windows = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
-    val exe = if (windows) "claude.exe" else "claude"
-    val dirs = System.getenv("PATH").orEmpty().split(File.pathSeparator).filter(String::isNotBlank).map { Path.of(it) }
-    val native = Path.of(System.getProperty("user.home"), ".local", "bin")
-    val npm = System.getenv("APPDATA")?.let { Path.of(it, "npm", "node_modules", "@anthropic-ai", "claude-code", "bin") }
-    return listOf((dirs + listOfNotNull(native, npm)).map { it.resolve(exe) }.firstOrNull { Files.isExecutable(it) }?.toString() ?: exe)
-}
-
 class ClaudeRunner(
-    private val command: () -> List<String> = ::claudeCommand,
+    private val command: () -> List<String> = { defaultAgentCommand(ReviewAgent.CLAUDE) },
     private val timeoutMs: Long = 120_000,
 ) : AgentRunner {
     override suspend fun summarize(prompt: String, title: String, body: String): String = withContext(Dispatchers.IO) {

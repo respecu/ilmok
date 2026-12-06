@@ -44,13 +44,13 @@ internal fun installedExecutable(
     return directories.asSequence().map { it.resolve(fileName) }.firstOrNull(::isExecutable)
 }
 
-private fun absolutePath(value: String): Path? = try {
+internal fun absolutePath(value: String): Path? = try {
     Path.of(value.trim('"')).takeIf(Path::isAbsolute)
 } catch (_: InvalidPathException) {
     null
 }
 
-private fun isExecutable(path: Path): Boolean = Files.isRegularFile(path) && Files.isExecutable(path) &&
+internal fun isExecutable(path: Path): Boolean = Files.isRegularFile(path) && Files.isExecutable(path) &&
     (!windowsHost || path.fileName.toString().endsWith(".exe", ignoreCase = true))
 
 internal data class ReviewProcessResult(

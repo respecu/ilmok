@@ -65,6 +65,7 @@ internal fun Settings(
             }
         } else {
             AccountPanel(user, actions, perform)
+            actions.agentConnections?.let { AgentConnectionsPanel(it, perform) }
             if (user != null) SettingsPanel(Symbol.Projects, stringResource(Res.string.tracked_projects)) {
                 desk.projects.forEach { track ->
                     val rule = track.rule
@@ -98,7 +99,7 @@ internal fun Settings(
 }
 
 @Composable
-private fun SettingsPanel(icon: Symbol, title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsPanel(icon: Symbol, title: String, content: @Composable ColumnScope.() -> Unit) {
     Panel(Modifier.widthIn(max = Layout.settingsMax).fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(Space.large), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.medium)) {

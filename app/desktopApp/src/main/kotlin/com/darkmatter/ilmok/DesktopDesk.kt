@@ -21,6 +21,7 @@ class DesktopDesk(
     private val pollMillis: Long = 60_000L,
     private val developmentToken: String? = null,
     private val reviewRunner: CodeReviewRunner = DesktopReviewAgentRunner(),
+    override val agentConnections: AgentConnections? = null,
     private val notify: suspend (ReportRow, String) -> Unit,
 ) : DeskActions, AutoCloseable {
     private val dao = db.records()

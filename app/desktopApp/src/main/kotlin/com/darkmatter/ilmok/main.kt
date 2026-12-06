@@ -4,6 +4,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
 import com.darkmatter.ilmok.agents.ClaudeRunner
+import com.darkmatter.ilmok.agents.DesktopAgentConnections
+import com.darkmatter.ilmok.agents.DesktopReviewAgentRunner
+import com.darkmatter.ilmok.domain.ReviewAgent
 import com.darkmatter.ilmok.application.*
 import ilmok.ui.generated.resources.*
 import org.jetbrains.compose.resources.*
@@ -32,7 +35,14 @@ fun main() {
             fun show(id: String?) { report = id; visible = true; focus++ }
             val tray = remember { DesktopTray(labels, ::show, { manual() }, ::exitApplication) }
             val model = remember {
-                DesktopDesk(IlmokDatabase.open(dir.resolve("ilmok.db")), ClaudeRunner(), developmentToken = System.getenv("ILMOK_ASANA_TOKEN")) { r, origin ->
+                val connections = DesktopAgentConnections(dir.resolve("agents.properties"))
+                DesktopDesk(
+                    IlmokDatabase.open(dir.resolve("ilmok.db")),
+                    ClaudeRunner(command = { connections.command(ReviewAgent.CLAUDE) }),
+                    developmentToken = System.getenv("ILMOK_ASANA_TOKEN"),
+                    reviewRunner = DesktopReviewAgentRunner(command = connections::command),
+                    agentConnections = connections,
+                ) { r, origin ->
                     tray.notify(r.issue, r.title, listOfNotNull(origin, r.due?.let { due -> getString(Res.string.due, due) }).joinToString(" · "))
                 }
             }

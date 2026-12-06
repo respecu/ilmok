@@ -19,6 +19,8 @@ interface ReviewActions {
 }
 
 interface DeskActions : ReviewActions {
+    val agentConnections: AgentConnections? get() = null
+
     suspend fun connect(token: String)
     suspend fun workspaces(): List<Ref>
     suspend fun projects(workspace: String): List<Ref>
