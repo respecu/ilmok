@@ -1,0 +1,74 @@
+# Local planning and design documents
+/.docs/
+
+# AI tool instructions, configuration, and session history
+AGENTS.md
+AGENTS.override.md
+CLAUDE.md
+CLAUDE.local.md
+GEMINI.md
+/.ai/
+.agents/
+.codex/
+.claude/
+.gemini/
+.cursor/
+.cursorrules
+.aider*
+.mcp.json
+/.vscode/mcp.json
+/.github/copilot-instructions.md
+/.github/instructions/
+/.github/prompts/
+/.github/agents/
+/.github/skills/
+
+# Environment files and local signing credentials
+.env
+.env.*
+!.env.example
+local.properties
+keystore.properties
+*.keystore
+*.jks
+
+# Local application data, SQLite sidecar files, and logs
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.log
+
+# Gradle, Kotlin Multiplatform, Android, and web build artifacts
+.gradle/
+.kotlin/
+build/
+.kotlin-js-store/
+node_modules/
+.ilmok/
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+.cxx/
+.externalNativeBuild/
+captures/
+*.apk
+*.aab
+
+# Local IDE and operating system files
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+xcuserdata/

@@ -1,0 +1,44 @@
+package com.darkmatter.ilmok
+
+import androidx.compose.runtime.Composable
+import com.darkmatter.ilmok.application.*
+import ilmok.ui.generated.resources.*
+import org.jetbrains.compose.resources.*
+
+private fun Failure.resource() = when (this) {
+    Failure.Operation -> Res.string.unknown_error
+    Failure.Connect -> Res.string.connect_first
+    Failure.CredentialRead -> Res.string.vault_read
+    Failure.CredentialWrite -> Res.string.vault_write
+    Failure.Popup -> Res.string.popup_failed
+    Failure.Reassigned -> Res.string.not_assigned
+    Failure.SummaryDisabled -> Res.string.ai_disabled
+    Failure.PromptConflict -> Res.string.prompt_conflict
+    Failure.CliMissing -> Res.string.cli_missing
+    Failure.CliTimeout -> Res.string.cli_timeout
+    Failure.CliAuth -> Res.string.cli_auth
+    Failure.CliExit -> Res.string.cli_exit
+    Failure.CliEmpty -> Res.string.cli_empty
+    Failure.AsanaAuth -> Res.string.asana_auth
+    Failure.AsanaForbidden -> Res.string.asana_forbidden
+    Failure.AsanaLimit -> Res.string.asana_limit
+    Failure.AsanaHttp -> Res.string.asana_http
+    Failure.Pagination -> Res.string.asana_paging
+    Failure.Network -> Res.string.sync_failed
+    Failure.SummaryBusy -> Res.string.busy_summary
+}
+
+suspend fun describe(error: Throwable, fallback: Failure = Failure.Operation): String {
+    val failure = error as? AppFailure
+    val resource = (failure?.reason ?: fallback).resource()
+    return failure?.argument?.let { getString(resource, it) } ?: getString(resource)
+}
+
+@Composable
+fun statusMessage(error: AppFailure): String = error.argument?.let {
+    stringResource(error.reason.resource(), it)
+} ?: stringResource(error.reason.resource())
+
+data class TrayLabels(val application: String, val open: String, val sync: String, val waiting: String, val quit: String)
+suspend fun trayLabels() = TrayLabels(getString(Res.string.app_name), getString(Res.string.inbox_open),
+    getString(Res.string.sync_now), getString(Res.string.awaiting_baseline), getString(Res.string.quit))
