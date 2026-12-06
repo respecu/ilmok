@@ -1,203 +1,196 @@
 package com.darkmatter.ilmok
 
-import ilmok.ui.generated.resources.*
-import org.jetbrains.compose.resources.getString
-import org.jetbrains.compose.resources.stringResource
-
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import com.darkmatter.ilmok.design.*
 import com.darkmatter.ilmok.domain.*
+import ilmok.ui.generated.resources.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
-private enum class Page(val label: org.jetbrains.compose.resources.StringResource) {
-    Inbox(Res.string.inbox), Reports(Res.string.reports), Settings(Res.string.settings)
-}
-
-private val ink = Color(0xFF213734)
-private val teal = Color(0xFF176859)
-private val pale = Color(0xFFE3F0EB)
-private val paper = Color(0xFFF7F8F5)
-private val colors = lightColorScheme(primary = teal, onPrimary = Color.White, primaryContainer = pale,
-    background = paper, surface = Color.White, onSurface = ink, onBackground = ink)
-
-@Composable
-fun App() {
-    val desk = remember { sampleDesk() }
-    IlmokApp(desk)
+private enum class Page(val title: StringResource, val symbol: Symbol) {
+    Inbox(Res.string.inbox, Symbol.Inbox), Reports(Res.string.reports, Symbol.Reports), Settings(Res.string.settings, Symbol.Settings)
 }
 
 @Composable
-fun IlmokApp(desk: Desk, actions: DeskActions? = null, status: String = "", formatTime: (Long) -> String = { it.toString() },
-    openReport: String? = null, onReportOpened: () -> Unit = {}) {
-    MaterialTheme(colorScheme = colors) {
-        key(desk.user?.id) {
-            var page by remember { mutableStateOf(Page.Inbox) }
-            var picked by remember { mutableStateOf<String?>(null) }
-            var query by remember { mutableStateOf("") }
-            var sampleView by remember { mutableStateOf("") }
-            var editView by remember { mutableStateOf(false) }
-            var message by remember { mutableStateOf("") }
-            val scope = rememberCoroutineScope()
-            val perform: (suspend () -> Unit) -> Unit = { block ->
-                scope.launch {
-                    try { message = ""; block() } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { message = describe(e) }
-                }
-            }
-            fun navigate(value: Page) { page = value; picked = null; query = ""; message = "" }
-            LaunchedEffect(openReport) {
-                if (openReport != null) {
-                    navigate(Page.Reports)
-                    picked = openReport
-                    actions?.read(openReport)
-                    onReportOpened()
-                }
-            }
-            val selected = if (actions == null) sampleView else desk.selected
-            val view = desk.views.find { it.name == selected } ?: SavedView("")
-            val shown = desk.inbox.filter { view.matches(it) && it.title.contains(query, true) }
-            val reports = desk.reports.filter { it.issue.title.contains(query, true) }
-            val report = desk.reports.firstOrNull { it.issue.id == picked }
-            val issue = if (page == Page.Inbox) shown.find { it.id == picked } else report?.issue
-            BoxWithConstraints(Modifier.fillMaxSize().background(paper)) {
-                val wide = maxWidth >= 840.dp
-                Column(Modifier.fillMaxSize().safeContentPadding()) {
-                    Row(Modifier.fillMaxWidth().background(ink).padding(horizontal = 18.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(stringResource(Res.string.app_name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
-                        Spacer(Modifier.weight(1f))
-                        (if (actions == null) listOf(Page.Inbox) else Page.entries).forEach { tab ->
-                            TextButton(onClick = { navigate(tab) }) {
-                                Text(stringResource(tab.label), color = if (page == tab) Color.White else Color(0xFFAFC5BE),
-                                    fontWeight = if (page == tab) FontWeight.Bold else FontWeight.Normal)
-                            }
-                        }
+fun App() = IlmokApp(remember { sampleDesk() })
+
+@Composable
+fun IlmokApp(
+    desk: Desk, actions: DeskActions? = null, status: String = "",
+    formatTime: (Long) -> String = { it.toString() }, openReport: String? = null, onReportOpened: () -> Unit = {},
+) {
+    IlmokTheme {
+        BoxWithConstraints(Modifier.fillMaxSize().safeContentPadding()) {
+            val sidebar = maxWidth >= Layout.sidebarBreakpoint
+            val split = maxWidth >= Layout.splitBreakpoint
+            key(desk.user?.id) {
+                var page by remember { mutableStateOf(Page.Inbox) }
+                var picked by remember { mutableStateOf(if (actions == null && split) desk.inbox.firstOrNull()?.id else null) }
+                var query by remember { mutableStateOf("") }
+                var sampleView by remember { mutableStateOf("") }
+                var editing by remember { mutableStateOf(false) }
+                var message by remember { mutableStateOf("") }
+                var syncing by remember { mutableStateOf(false) }
+                val scope = rememberCoroutineScope()
+                val perform: (suspend () -> Unit) -> Unit = { block ->
+                    scope.launch {
+                        try { message = ""; block() } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { message = describe(e) }
                     }
-                    if (message.isNotEmpty() || status.isNotEmpty()) {
-                        Text(message.ifEmpty { status }, Modifier.fillMaxWidth().background(Color(0xFFFFEECF)).padding(10.dp))
+                }
+                fun navigate(next: Page) { page = next; picked = null; query = ""; message = "" }
+                fun selectView(name: String) {
+                    navigate(Page.Inbox)
+                    if (actions == null) sampleView = name else perform { actions.select(name) }
+                }
+                LaunchedEffect(openReport) {
+                    if (openReport != null) {
+                        navigate(Page.Reports)
+                        picked = openReport
+                        actions?.read(openReport)
+                        onReportOpened()
                     }
-                    if (page == Page.Settings && actions != null) {
-                        Settings(desk, actions, perform, formatTime)
-                    } else {
-                        val views: @Composable () -> Unit = {
-                            ViewList(desk.views, selected, onSelect = { name ->
-                                picked = null
-                                if (actions == null) sampleView = name else perform { actions.select(name) }
-                            }, edit = if (actions != null) ({ editView = true }) else null)
-                        }
-                        Row(Modifier.fillMaxSize()) {
-                            if (wide && page == Page.Inbox) Column(Modifier.width(172.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp)) { views() }
-                            if (wide || issue == null) Column(Modifier.weight(1f).fillMaxHeight().padding(if (wide) 20.dp else 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(if (page == Page.Inbox) selected.ifBlank { stringResource(Res.string.my_inbox) } else stringResource(Res.string.reports),
-                                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                    if (actions != null) TextButton(onClick = { perform { actions.sync() } }) { Text(stringResource(Res.string.sync_now)) }
-                                }
-                                if (!wide && page == Page.Inbox) Row(Modifier.horizontalScroll(rememberScrollState())) { views() }
-                                OutlinedTextField(query, { query = it }, label = { Text(stringResource(Res.string.search_title)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                                val rows = if (page == Page.Inbox) shown else reports.map { it.issue }
-                                Text(stringResource(Res.string.item_count, rows.size), color = teal, style = MaterialTheme.typography.labelLarge)
-                                if (rows.isEmpty()) {
-                                    val empty = when {
-                                        page == Page.Reports -> stringResource(Res.string.empty_reports)
-                                        desk.user == null -> stringResource(Res.string.connect_first)
-                                        desk.projects.isEmpty() -> stringResource(Res.string.track_first)
-                                        desk.projects.any { it.lastSuccess == null && it.error == null } -> stringResource(Res.string.initial_sync)
-                                        else -> stringResource(Res.string.no_matches)
+                }
+                val selected = if (actions == null) sampleView else desk.selected
+                val view = desk.views.find { it.name == selected } ?: SavedView("")
+                val inbox = desk.inbox.filter { view.matches(it) && it.title.contains(query, true) }
+                val reportById = remember(desk.reports) { desk.reports.associateBy { it.issue.id } }
+                val rows = if (page == Page.Inbox) inbox else desk.reports.map { it.issue }.filter { it.title.contains(query, true) }
+                val issue = rows.find { it.id == picked }
+                val unread = desk.reports.count { !it.read }
+                val title = when (page) {
+                    Page.Inbox -> view.name.ifBlank { stringResource(Res.string.my_inbox) }
+                    Page.Reports -> stringResource(Res.string.reports)
+                    Page.Settings -> stringResource(Res.string.tracking_settings)
+                }
+                val go: (Page) -> Unit = { if (it == Page.Inbox) selectView("") else navigate(it) }
+                val edit: (() -> Unit)? = if (actions != null && desk.user != null) ({ editing = true }) else null
+                Row(Modifier.fillMaxSize()) {
+                    if (sidebar) {
+                        Sidebar(desk, page, selected, actions != null, unread, go, ::selectView, edit)
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        if (!sidebar) CompactNavigation(desk, page, selected, actions != null, unread, go, ::selectView, edit)
+                        Column(Modifier.fillMaxSize().padding(if (sidebar) Space.large else Space.medium),
+                            verticalArrangement = Arrangement.spacedBy(Space.regular)) {
+                            val banner = message.ifBlank { status }
+                            if (banner.isNotEmpty()) Notice(banner)
+                            if (page == Page.Settings && actions != null) {
+                                Settings(desk, actions, perform, formatTime)
+                            } else {
+                                if (split || issue == null) {
+                                    val subtitle = when {
+                                        page == Page.Reports -> stringResource(Res.string.unread_total, unread)
+                                        desk.projects.isNotEmpty() -> stringResource(Res.string.project_total, desk.projects.size)
+                                        else -> null
                                     }
-                                    Text(empty)
-                                    if (actions != null && desk.projects.isEmpty()) Button({ navigate(Page.Settings) }) { Text(stringResource(Res.string.open_settings)) }
+                                    PageHeader(title, subtitle, art = sidebar)
                                 }
-                                LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    items(rows, key = { it.id }) { row ->
-                                        val history = if (page == Page.Reports) reports.find { it.issue.id == row.id } else null
-                                        Surface(shape = RoundedCornerShape(8.dp), color = if (row.id == picked) pale else Color.White) {
-                                            Column(Modifier.fillMaxWidth().clickable {
-                                                picked = row.id
-                                                if (history != null) perform { actions?.read(row.id) }
-                                            }.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                Text(history?.sources?.joinToString() ?: location(row, desk), style = MaterialTheme.typography.labelMedium, color = teal)
-                                                Text(row.title, fontWeight = FontWeight.Medium)
-                                                val meta = listOfNotNull(if (row.completed) stringResource(Res.string.done) else null, row.due?.let { stringResource(Res.string.due, it) },
-                                                    history?.let { if (it.read) stringResource(Res.string.read) else stringResource(Res.string.new_report) }).joinToString(" · ")
-                                                if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall)
-                                            }
-                                        }
+                                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.regular)) {
+                                    if (split || issue == null) {
+                                        TaskList(Modifier.weight(1f), desk, rows, if (page == Page.Reports) reportById else null,
+                                            picked, query, { query = it }, formatTime, syncing,
+                                            sync = if (actions != null && desk.user != null) ({
+                                                if (!syncing) {
+                                                    syncing = true
+                                                    perform { try { actions.sync() } finally { syncing = false } }
+                                                }
+                                            }) else null, openSettings = if (actions != null) ({ navigate(Page.Settings) }) else null,
+                                            select = { id ->
+                                                picked = id
+                                                if (page == Page.Reports) perform { actions?.read(id) }
+                                            })
+                                    }
+                                    if (issue != null) {
+                                        val detailWidth = if (split) Modifier.width(Layout.detail) else Modifier.fillMaxWidth()
+                                        IssueDetail(detailWidth, issue, reportById[issue.id], desk, actions, perform, formatTime,
+                                            split, onClose = { picked = null })
                                     }
                                 }
                             }
-                            if (issue != null) Column((if (wide) Modifier.width(320.dp) else Modifier.fillMaxWidth()).fillMaxHeight()
-                                .background(Color.White).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                TextButton({ picked = null }) { Text(if (wide) stringResource(Res.string.close_detail) else stringResource(Res.string.back_to_list)) }
-                                IssueDetail(issue, report, desk, actions, perform, formatTime)
-                            }
                         }
                     }
                 }
-            }
-            if (editView && actions != null) ViewEditor(desk, view, { editView = false }) { newView ->
-                perform { actions.saveView(newView); editView = false; picked = null }
+                if (editing && actions != null) ViewEditor(desk, view, { editing = false }) { newView ->
+                    perform { actions.saveView(newView); editing = false; navigate(Page.Inbox) }
+                }
             }
         }
     }
 }
 
-private fun location(issue: Issue, desk: Desk) = issue.memberships.entries.joinToString(" · ") { (id, section) ->
-    listOfNotNull(desk.projects.find { it.rule.project.id == id }?.rule?.project?.name, section?.name).joinToString(" › ")
+@Composable
+private fun Brand() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
+        BrandMark()
+        Text(stringResource(Res.string.app_name), style = MaterialTheme.typography.headlineSmall)
+    }
 }
 
 @Composable
-private fun ViewList(views: List<SavedView>, selected: String, onSelect: (String) -> Unit, edit: (() -> Unit)?) {
-    (listOf("") + views.map { it.name }).forEach { name ->
-        TextButton({ onSelect(name) }) { Text(name.ifEmpty { stringResource(Res.string.my_inbox) }, fontWeight = if (name == selected) FontWeight.Bold else FontWeight.Normal) }
-    }
-    if (edit != null) TextButton(edit) { Text(stringResource(Res.string.edit_view)) }
-}
-
-@Composable
-private fun IssueDetail(issue: Issue, report: Report?, desk: Desk, actions: DeskActions?,
-    perform: (suspend () -> Unit) -> Unit, formatTime: (Long) -> String) {
-    val uri = LocalUriHandler.current
-    var body by remember(issue.id) { mutableStateOf("") }
-    LaunchedEffect(issue.id, actions) {
-        body = if (actions == null) getString(Res.string.sample_body) else try {
-            actions.detail(issue.id).ifBlank { getString(Res.string.empty_body) }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { describe(e) }
-    }
-    Text(report?.sources?.joinToString() ?: location(issue, desk), color = teal)
-    Text(issue.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-    issue.due?.let { Text(stringResource(Res.string.date_due, it)) }
-    if (report != null) Text(stringResource(Res.string.detected, formatTime(report.detected)), style = MaterialTheme.typography.bodySmall)
-    Text(body.ifEmpty { stringResource(Res.string.loading_body) })
-    if (issue.url.startsWith("https://app.asana.com/")) OutlinedButton({ perform { uri.openUri(issue.url) } }) { Text(stringResource(Res.string.open_asana)) }
-    if (report != null && actions != null) {
-        HorizontalDivider()
-        Text(stringResource(Res.string.ai_summary), fontWeight = FontWeight.Bold)
-        report.runs.forEach {
-            val state = when (it.state) { "queued" -> stringResource(Res.string.queued); "running" -> stringResource(Res.string.running); "done" -> stringResource(Res.string.done); else -> stringResource(Res.string.failed) }
-            Text("${it.provider} · $state", color = teal)
-            Text(listOfNotNull(it.started?.let(formatTime), it.finished?.let(formatTime)).joinToString(" → "), style = MaterialTheme.typography.bodySmall)
-            Text(it.prompt, style = MaterialTheme.typography.bodySmall)
-            it.result?.let { result -> Text(result) }
+private fun Sidebar(
+    desk: Desk, page: Page, selected: String, connectedApp: Boolean, unread: Int,
+    go: (Page) -> Unit, selectView: (String) -> Unit, edit: (() -> Unit)?,
+) {
+    Column(Modifier.width(Layout.sidebar).fillMaxHeight().background(MaterialTheme.colorScheme.surface).padding(Space.medium)) {
+        Box(Modifier.padding(horizontal = Space.small, vertical = Space.regular)) { Brand() }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
+            Caption(stringResource(Res.string.workspace), Modifier.padding(start = Space.medium, top = Space.large, bottom = Space.small))
+            NavItem(stringResource(Res.string.inbox), Symbol.Inbox, page == Page.Inbox && selected.isEmpty(), { go(Page.Inbox) })
+            if (connectedApp) NavItem(stringResource(Res.string.reports), Symbol.Reports, page == Page.Reports, { go(Page.Reports) }, unread)
+            if (desk.views.isNotEmpty() || edit != null) {
+                Row(Modifier.fillMaxWidth().padding(start = Space.medium, top = Space.large), verticalAlignment = Alignment.CenterVertically) {
+                    Caption(stringResource(Res.string.saved_views), Modifier.weight(1f))
+                    if (edit != null) IconAction(stringResource(Res.string.edit_view), Symbol.Plus, edit)
+                }
+                desk.views.forEach { view ->
+                    NavItem(view.name, Symbol.Bookmark, page == Page.Inbox && selected == view.name, { selectView(view.name) })
+                }
+            }
         }
-        val initialPrompt = stringResource(Res.string.default_prompt)
-        var prompt by remember(report.issue.id) { mutableStateOf(report.runs.firstOrNull()?.prompt ?: initialPrompt) }
-        OutlinedTextField(prompt, { prompt = it }, label = { Text(stringResource(Res.string.prompt_label)) })
-        Button(onClick = { perform { actions.summarize(issue.id, prompt) } },
-            enabled = prompt.isNotBlank() && report.runs.none { it.state in setOf("running", "queued") }) {
-            Text(if (report.runs.isEmpty()) stringResource(Res.string.summarize) else stringResource(Res.string.retry_summary))
+        if (connectedApp) NavItem(stringResource(Res.string.settings), Symbol.Settings, page == Page.Settings, { go(Page.Settings) })
+        HorizontalDivider(Modifier.padding(vertical = Space.small), color = MaterialTheme.colorScheme.outlineVariant)
+        desk.user?.let { Identity(it.name) } ?: Caption(stringResource(Res.string.no_account), Modifier.padding(Space.medium))
+    }
+}
+
+@Composable
+private fun CompactNavigation(
+    desk: Desk, page: Page, selected: String, connectedApp: Boolean, unread: Int,
+    go: (Page) -> Unit, selectView: (String) -> Unit, edit: (() -> Unit)?,
+) {
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = Space.medium, vertical = Space.small),
+        verticalAlignment = Alignment.CenterVertically) {
+        Brand()
+        Spacer(Modifier.weight(1f))
+        Box {
+            IconAction(stringResource(Res.string.open_navigation), Symbol.Menu) { open = true }
+            DropdownMenu(open, { open = false }) {
+                val pages = if (connectedApp) Page.entries else listOf(Page.Inbox)
+                pages.forEach { dest ->
+                    DropdownMenuItem(text = { Text(stringResource(dest.title)) }, leadingIcon = { Glyph(dest.symbol) },
+                        trailingIcon = { if (dest == Page.Reports && unread > 0) Tag(unread.toString(), Tone.Accent) },
+                        onClick = { open = false; go(dest) })
+                }
+                if (desk.views.isNotEmpty() || edit != null) HorizontalDivider()
+                desk.views.forEach { view ->
+                    DropdownMenuItem(text = { Text(view.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Glyph(Symbol.Bookmark) }, trailingIcon = { if (page == Page.Inbox && selected == view.name) Glyph(Symbol.Check) },
+                        onClick = { open = false; selectView(view.name) })
+                }
+                if (edit != null) DropdownMenuItem(text = { Text(stringResource(Res.string.edit_view)) }, leadingIcon = { Glyph(Symbol.Plus) },
+                    onClick = { open = false; edit() })
+            }
         }
     }
 }

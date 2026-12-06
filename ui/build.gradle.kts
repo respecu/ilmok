@@ -70,6 +70,9 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
+        jvmTest.dependencies {
+            implementation(libs.compose.uiTest)
+        }
         jsMain.dependencies {
             implementation(libs.wrappers.browser)
         }

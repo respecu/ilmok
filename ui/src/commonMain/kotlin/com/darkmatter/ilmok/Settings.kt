@@ -1,64 +1,38 @@
 package com.darkmatter.ilmok
 
-import ilmok.ui.generated.resources.*
-import org.jetbrains.compose.resources.getString
-import org.jetbrains.compose.resources.stringResource
-
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
+import com.darkmatter.ilmok.design.*
 import com.darkmatter.ilmok.domain.*
+import ilmok.ui.generated.resources.*
 import kotlinx.coroutines.CancellationException
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun Settings(desk: Desk, actions: DeskActions, perform: (suspend () -> Unit) -> Unit, formatTime: (Long) -> String) {
-    var token by remember { mutableStateOf("") }
-    var reconnect by remember { mutableStateOf(false) }
+    var browsing by remember { mutableStateOf(false) }
     var workspace by remember { mutableStateOf<Ref?>(null) }
     var project by remember { mutableStateOf<Ref?>(null) }
-    var browsing by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(Res.string.tracking_settings), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+    val scroll = rememberScrollState()
+    LaunchedEffect(browsing, project?.id, workspace?.id) { scroll.scrollTo(0) }
+    Column(Modifier.fillMaxSize().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(Space.regular)) {
+        PageHeader(stringResource(Res.string.tracking_settings), null, art = true)
         val user = desk.user
-        if (user == null || reconnect) {
-            OutlinedTextField(token, { token = it }, label = { Text(stringResource(Res.string.pat)) },
-                singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-            Button(onClick = { val value = token.trim(); token = ""; perform { actions.connect(value); reconnect = false } }, enabled = token.isNotBlank()) { Text(stringResource(Res.string.connect)) }
-        } else {
-            Text("Asana · ${user.name}")
-            TextButton({ reconnect = true }) { Text(stringResource(Res.string.change_account)) }
-        }
-        if (user != null) {
-            HorizontalDivider()
-            Text(stringResource(Res.string.tracked_projects), style = MaterialTheme.typography.titleLarge)
-            desk.projects.forEach { track ->
-                val rule = track.rule
-                Text(rule.project.name, fontWeight = FontWeight.Bold)
-                val count = desk.inbox.count { !it.completed && rule.project.id in it.memberships }
-                Text(listOf(if (rule.sections == null) stringResource(Res.string.all_sections) else stringResource(Res.string.section_count, rule.sections.orEmpty().size),
-                    if (rule.popup) stringResource(Res.string.notify_now) else stringResource(Res.string.report_only), if (rule.ai) stringResource(Res.string.claude_on) else stringResource(Res.string.ai_off)).joinToString(" · "))
-                Text(track.lastSuccess?.let { stringResource(Res.string.last_sync_count, formatTime(it), count) } ?: stringResource(Res.string.awaiting_baseline))
-                track.error?.let { Text(stringResource(Res.string.connection_error, it), color = MaterialTheme.colorScheme.error) }
-                Row {
-                    TextButton({ project = rule.project; browsing = true }) { Text(stringResource(Res.string.edit_settings)) }
-                    TextButton({ perform { actions.disable(rule.project.id) } }) { Text(stringResource(Res.string.stop_tracking)) }
-                }
-            }
-            Button({ browsing = true; workspace = null; project = null }) { Text(stringResource(Res.string.add_project)) }
-            if (browsing) {
-                HorizontalDivider()
+        if (browsing && user != null) {
+            SettingsPanel(Symbol.Projects, project?.name ?: workspace?.name ?: stringResource(Res.string.add_project)) {
                 val p = project
                 val w = workspace
                 when {
                     p != null -> key(p.id) {
                         Catalog(stringResource(Res.string.section), p.id, { actions.sections(p.id) }) { sections ->
-                            RuleEditor(user.id, p, desk.projects.firstOrNull { it.rule.project.id == p.id }?.rule, sections) { rule ->
+                            RuleEditor(user.id, p, desk.projects.find { it.rule.project.id == p.id }?.rule, sections) { rule ->
                                 perform { actions.save(rule, sections); browsing = false }
                             }
                         }
@@ -70,11 +44,77 @@ internal fun Settings(desk: Desk, actions: DeskActions, perform: (suspend () -> 
                         Picker(stringResource(Res.string.workspace), values) { workspace = it }
                     }
                 }
-                Row {
-                    if (workspace != null || project != null) TextButton({ if (project != null) project = null else workspace = null }) { Text(stringResource(Res.string.back)) }
+                HorizontalDivider()
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                    if (w != null || p != null) Action(stringResource(Res.string.back), Symbol.Back, {
+                        if (p != null) project = null else workspace = null
+                    })
                     TextButton({ browsing = false }) { Text(stringResource(Res.string.close)) }
                 }
             }
+        } else {
+            AccountPanel(user, actions, perform)
+            if (user != null) SettingsPanel(Symbol.Projects, stringResource(Res.string.tracked_projects)) {
+                desk.projects.forEach { track ->
+                    val rule = track.rule
+                    Text(rule.project.name, style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
+                        Tag(if (rule.sections == null) stringResource(Res.string.all_sections)
+                            else stringResource(Res.string.section_count, rule.sections.orEmpty().size))
+                        Tag(stringResource(if (rule.popup) Res.string.notify_now else Res.string.report_only))
+                        Tag(stringResource(if (rule.ai) Res.string.claude_on else Res.string.ai_off), if (rule.ai) Tone.Accent else Tone.Neutral)
+                    }
+                    val count = desk.inbox.count { !it.completed && rule.project.id in it.memberships }
+                    Caption(track.lastSuccess?.let { stringResource(Res.string.last_sync_count, formatTime(it), count) }
+                        ?: stringResource(Res.string.awaiting_baseline))
+                    track.error?.let { Notice(stringResource(Res.string.connection_error, it)) }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                        Action(stringResource(Res.string.edit_settings), Symbol.Settings, {
+                            workspace = null; project = rule.project; browsing = true
+                        })
+                        TextButton({ perform { actions.disable(rule.project.id) } }) { Text(stringResource(Res.string.stop_tracking)) }
+                    }
+                    HorizontalDivider()
+                }
+                Action(stringResource(Res.string.add_project), Symbol.Plus, {
+                    workspace = null; project = null; browsing = true
+                }, primary = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPanel(icon: Symbol, title: String, content: @Composable ColumnScope.() -> Unit) {
+    Panel(Modifier.widthIn(max = Layout.settingsMax).fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(Space.large), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
+                IconTile(icon)
+                SectionTitle(title)
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun AccountPanel(user: Ref?, actions: DeskActions, perform: (suspend () -> Unit) -> Unit) {
+    var token by remember { mutableStateOf("") }
+    var reconnect by remember { mutableStateOf(false) }
+    var connecting by remember { mutableStateOf(false) }
+    SettingsPanel(Symbol.Link, stringResource(Res.string.account_connection)) {
+        if (user == null || reconnect) {
+            OutlinedTextField(token, { token = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.pat)) },
+                singleLine = true, visualTransformation = PasswordVisualTransformation())
+            Action(stringResource(Res.string.connect), Symbol.Link, {
+                val value = token.trim()
+                token = ""
+                connecting = true
+                perform { try { actions.connect(value); reconnect = false } finally { connecting = false } }
+            }, primary = true, enabled = token.isNotBlank() && !connecting)
+        } else {
+            Text(user.name, style = MaterialTheme.typography.titleSmall)
+            Action(stringResource(Res.string.change_account), Symbol.Link, { reconnect = true })
         }
     }
 }
@@ -89,8 +129,8 @@ private fun Catalog(label: String, id: String, fetch: suspend () -> List<Ref>, c
         try { items = fetch() } catch (e: CancellationException) { throw e } catch (e: Exception) { error = describe(e) }
     }
     when {
-        error.isNotBlank() -> { Text(error); TextButton({ attempt++ }) { Text(stringResource(Res.string.retry_catalog)) } }
-        items == null -> Text(stringResource(Res.string.loading_list, label))
+        error.isNotBlank() -> { Notice(error); Action(stringResource(Res.string.retry_catalog), Symbol.Sync, { attempt++ }) }
+        items == null -> Caption(stringResource(Res.string.loading_list, label))
         else -> content(items.orEmpty())
     }
 }
@@ -98,17 +138,19 @@ private fun Catalog(label: String, id: String, fetch: suspend () -> List<Ref>, c
 @Composable
 private fun Picker(label: String, values: List<Ref>, select: (Ref) -> Unit) {
     var query by remember(label) { mutableStateOf("") }
-    OutlinedTextField(query, { query = it }, label = { Text(stringResource(Res.string.search_list, label)) }, singleLine = true)
+    SearchBox(query, { query = it }, stringResource(Res.string.search_list, label), Modifier.fillMaxWidth())
     val choices = values.filter { it.name.contains(query, true) }
-    if (choices.isEmpty()) Text(stringResource(Res.string.no_choices))
-    choices.forEach { TextButton({ select(it) }) { Text(it.name) } }
+    if (choices.isEmpty()) Caption(stringResource(Res.string.no_choices))
+    choices.forEach { choice -> NavItem(choice.name, Symbol.Projects, false, { select(choice) }) }
 }
 
 @Composable
-private fun Check(label: String, enabled: Boolean, toggle: (Boolean) -> Unit) {
-    Row(Modifier.clickable { toggle(!enabled) }, verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(enabled, toggle)
-        Text(label)
+private fun Check(label: String, checked: Boolean, toggle: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Checkbox, onValueChange = toggle)
+        .heightIn(min = Layout.control).padding(horizontal = Space.tiny),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
+        Checkbox(checked, onCheckedChange = null)
+        Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -121,23 +163,23 @@ private fun RuleEditor(account: String, project: Ref, previous: TrackingRule?, c
     val initialPrompt = stringResource(Res.string.default_prompt)
     var prompt by remember { mutableStateOf(previous?.prompt ?: initialPrompt) }
     var query by remember { mutableStateOf("") }
-    Text(project.name, style = MaterialTheme.typography.titleLarge)
     Check(stringResource(Res.string.future_sections), all) { all = it }
     if (!all) {
-        OutlinedTextField(query, { query = it }, label = { Text(stringResource(Res.string.search_sections)) }, singleLine = true)
+        SearchBox(query, { query = it }, stringResource(Res.string.search_sections), Modifier.fillMaxWidth())
         catalog.filter { it.name.contains(query, true) }.forEach { section ->
             Check(section.name, section.id in selected) { selected = if (it) selected + section.id else selected - section.id }
         }
     }
-    Row {
+    HorizontalDivider()
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
         FilterChip(popup, { popup = true }, { Text(stringResource(Res.string.notify_now)) })
-        Spacer(Modifier.width(8.dp))
         FilterChip(!popup, { popup = false }, { Text(stringResource(Res.string.report_only)) })
     }
     Check(stringResource(Res.string.enable_summaries), ai) { ai = it }
-    if (ai) OutlinedTextField(prompt, { prompt = it }, label = { Text(stringResource(Res.string.summary_prompt)) }, modifier = Modifier.fillMaxWidth())
-    Button(onClick = { save(TrackingRule(account, project, if (all) null else selected, popup, ai, prompt)) },
-        enabled = (all || selected.isNotEmpty()) && (!ai || prompt.isNotBlank())) { Text(stringResource(Res.string.save_tracking)) }
+    if (ai) OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.summary_prompt)) })
+    Action(stringResource(Res.string.save_tracking), Symbol.Check, {
+        save(TrackingRule(account, project, if (all) null else selected, popup, ai, prompt))
+    }, primary = true, enabled = (all || selected.isNotEmpty()) && (!ai || prompt.isNotBlank()))
 }
 
 @Composable
@@ -145,31 +187,33 @@ internal fun ViewEditor(desk: Desk, original: SavedView, close: () -> Unit, save
     var name by remember { mutableStateOf(original.name) }
     var projects by remember { mutableStateOf(original.projects) }
     var completed by remember { mutableStateOf(original.completed) }
-    AlertDialog(onDismissRequest = close, title = { Text(stringResource(Res.string.save_personal_view)) }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    AlertDialog(onDismissRequest = close, icon = { Glyph(Symbol.Bookmark) }, title = { Text(stringResource(Res.string.save_personal_view)) }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             OutlinedTextField(name, { name = it }, label = { Text(stringResource(Res.string.view_name)) }, singleLine = true)
-            Text(stringResource(Res.string.view_all_projects))
+            Caption(stringResource(Res.string.view_all_projects))
             desk.projects.forEach { track ->
                 val id = track.rule.project.id
                 Check(track.rule.project.name, id in projects) { projects = if (it) projects + (id to null) else projects - id }
                 if (id in projects) {
-                    Check(stringResource(Res.string.all_sections), projects[id] == null) { projects = projects + (id to if (it) null else emptySet()) }
-                    projects[id]?.let { sections ->
-                        track.catalog.forEach { section ->
-                            Check(section.name, section.id in sections) {
-                                projects = projects + (id to if (it) sections + section.id else sections - section.id)
+                    Column(Modifier.padding(start = Space.large)) {
+                        Check(stringResource(Res.string.all_sections), projects[id] == null) { projects = projects + (id to if (it) null else emptySet()) }
+                        projects[id]?.let { sections ->
+                            track.catalog.forEach { section ->
+                                Check(section.name, section.id in sections) {
+                                    projects = projects + (id to if (it) sections + section.id else sections - section.id)
+                                }
                             }
                         }
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(false to stringResource(Res.string.open_tasks), true to stringResource(Res.string.done), null to stringResource(Res.string.all_tasks)).forEach { (value, label) ->
-                    FilterChip(completed == value, { completed = value }, { Text(label) })
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                listOf(false to Res.string.open_tasks, true to Res.string.done, null to Res.string.all_tasks).forEach { (value, label) ->
+                    FilterChip(completed == value, { completed = value }, { Text(stringResource(label)) })
                 }
             }
         }
     }, confirmButton = {
-        Button({ save(SavedView(name.trim(), projects, completed)) }, enabled = name.isNotBlank()) { Text(stringResource(Res.string.save)) }
+        Action(stringResource(Res.string.save), Symbol.Check, { save(SavedView(name.trim(), projects, completed)) }, primary = true, enabled = name.isNotBlank())
     }, dismissButton = { TextButton(close) { Text(stringResource(Res.string.cancel)) } })
 }

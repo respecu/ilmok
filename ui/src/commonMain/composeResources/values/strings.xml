@@ -98,4 +98,24 @@
     <string name="default_prompt">이 이슈의 요청 사항과 확인할 내용을 한국어로 간결하게 정리해 주세요.</string>
     <string name="sync_failed">Asana에 연결할 수 없습니다. 네트워크 연결을 확인해 주세요.</string>
     <string name="busy_summary">이미 요약이 진행 중입니다.</string>
+    <string name="clear_search">검색 지우기</string>
+    <string name="saved_views">저장한 뷰</string>
+    <string name="open_navigation">탐색 메뉴 열기</string>
+    <string name="work_list">업무 목록</string>
+    <string name="report_history">보고 이력</string>
+    <string name="task_title">업무</string>
+    <string name="task_location">프로젝트 · 섹션</string>
+    <string name="deadline">마감일</string>
+    <string name="detection_time">감지 시각</string>
+    <string name="task_detail">업무 상세</string>
+    <string name="description">본문</string>
+    <string name="project_total">프로젝트 %1$d개 추적 중</string>
+    <string name="unread_total">읽지 않은 보고 %1$d건</string>
+    <string name="account_connection">Asana 계정</string>
+    <string name="no_account">연결된 계정 없음</string>
+    <string name="sync_progress">조회 중…</string>
+    <string name="no_deadline">마감일 없음</string>
+    <string name="no_search_results">검색 결과가 없습니다.</string>
+    <string name="started_finished">%1$s → %2$s</string>
+    <string name="run_status">%1$s · %2$s</string>
 </resources>

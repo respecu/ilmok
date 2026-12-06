@@ -98,4 +98,24 @@
     <string name="default_prompt">Briefly summarize the request and what needs verification.</string>
     <string name="sync_failed">Could not reach Asana. Check your network connection.</string>
     <string name="busy_summary">A summary is already pending.</string>
+    <string name="clear_search">Clear search</string>
+    <string name="saved_views">Saved views</string>
+    <string name="open_navigation">Open navigation</string>
+    <string name="work_list">Task list</string>
+    <string name="report_history">Report history</string>
+    <string name="task_title">Task</string>
+    <string name="task_location">Project · section</string>
+    <string name="deadline">Due date</string>
+    <string name="detection_time">Detected</string>
+    <string name="task_detail">Task details</string>
+    <string name="description">Description</string>
+    <string name="project_total">Tracking %1$d projects</string>
+    <string name="unread_total">Unread reports · %1$d</string>
+    <string name="account_connection">Asana account</string>
+    <string name="no_account">No account connected</string>
+    <string name="sync_progress">Syncing…</string>
+    <string name="no_deadline">No due date</string>
+    <string name="no_search_results">No matching results.</string>
+    <string name="started_finished">%1$s → %2$s</string>
+    <string name="run_status">%1$s · %2$s</string>
 </resources>
