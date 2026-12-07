@@ -36,12 +36,14 @@ fun main() {
             val tray = remember { DesktopTray(labels, ::show, { manual() }, ::exitApplication) }
             val model = remember {
                 val connections = DesktopAgentConnections(dir.resolve("agents.properties"))
+                val textRunner = DesktopReviewAgentRunner(command = connections::command)
                 DesktopDesk(
                     IlmokDatabase.open(dir.resolve("ilmok.db")),
                     ClaudeRunner(command = { connections.command(ReviewAgent.CLAUDE) }),
                     developmentToken = System.getenv("ILMOK_ASANA_TOKEN"),
-                    reviewRunner = DesktopReviewAgentRunner(command = connections::command),
+                    reviewRunner = textRunner,
                     agentConnections = connections,
+                    chatRunner = textRunner,
                 ) { r, origin ->
                     tray.notify(r.issue, r.title, listOfNotNull(origin, r.due?.let { due -> getString(Res.string.due, due) }).joinToString(" · "))
                 }
@@ -67,9 +69,7 @@ fun main() {
                 }
                 val banner = status?.let { statusMessage(it) } ?: if (desk.projects.any { it.error != null })
                     stringResource(Res.string.sync_offline) else ""
-                key(focus) {
-                    IlmokApp(desk, model, banner, ::stamp, report) { report = null }
-                }
+                IlmokApp(desk, model, banner, ::stamp, report, navigationReset = focus) { report = null }
             }
         }
     }

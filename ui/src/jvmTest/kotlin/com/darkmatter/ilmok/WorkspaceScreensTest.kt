@@ -2,9 +2,12 @@ package com.darkmatter.ilmok
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
+import com.darkmatter.ilmok.application.*
 import com.darkmatter.ilmok.domain.*
 import ilmok.ui.generated.resources.*
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import kotlin.test.*
@@ -125,7 +128,83 @@ class WorkspaceScreensTest {
         }
     }
 
-    private class FixtureActions(override val agentConnections: AgentConnections? = null) : DeskActions {
+    @Test fun chatFoldersKeepSessionsSeparateAndAllowRetryWithoutAsana() = runComposeUiTest {
+        val agents = ReviewAgent.entries
+        val connections = object : AgentConnections {
+            override suspend fun configured() = agents.map { AgentConnection(it) }
+            override suspend fun save(connection: AgentConnection) = error("Unexpected change")
+            override suspend fun check(agent: ReviewAgent) = error("Unexpected check")
+        }
+        val library = FixtureChatLibrary()
+        setContent { IlmokApp(Desk(), FixtureActions(connections, library)) }
+        onNodeWithText(label(Res.string.agent_chat)).performClick()
+        onNodeWithText(label(Res.string.agent_chat_new_folder)).performClick()
+        onNode(hasSetTextAction() and hasText(label(Res.string.agent_chat_folder_name))).performTextInput("Android planning")
+        onNodeWithText(label(Res.string.save)).performClick()
+        onNodeWithText(label(Res.string.agent_chat_new)).performClick()
+        onNode(hasSetTextAction() and hasText(label(Res.string.agent_chat_session_name))).performTextInput("Research")
+        onNodeWithText(label(Res.string.save)).performClick()
+        onNodeWithText(label(Res.string.review_agent_codex)).performClick()
+        onNode(hasSetTextAction()).performTextInput("First question")
+        onNodeWithText(label(Res.string.agent_chat_send)).performClick()
+        onNodeWithText("CLAUDE: First question").assertExists()
+        onNodeWithText(label(Res.string.agent_chat_interrupted)).assertExists()
+
+        onNodeWithText(label(Res.string.agent_chat_new)).performClick()
+        onNode(hasSetTextAction() and hasText(label(Res.string.agent_chat_session_name))).performTextInput("Implementation")
+        onNodeWithText(label(Res.string.save)).performClick()
+        onNodeWithText("First question").assertDoesNotExist()
+        onNodeWithText("Research").performClick()
+        onNodeWithText(label(Res.string.agent_chat_retry)).performScrollTo().performClick()
+        onNodeWithText("CODEX: First question").assertExists()
+        onNodeWithText("CLAUDE: First question").assertExists()
+        runOnIdle {
+            assertEquals("Android planning", library.folderRows.value.single().name)
+            assertEquals(listOf("Research", "Implementation"), library.sessionRows.value.map { it.title })
+            assertEquals("turn" to ReviewAgent.CODEX, library.retry)
+        }
+    }
+
+    private class FixtureChatLibrary : AgentChatLibrary {
+        val folderRows = MutableStateFlow(emptyList<AgentChatFolder>())
+        val sessionRows = MutableStateFlow(emptyList<AgentChatSession>())
+        private val transcripts = MutableStateFlow(emptyMap<String, List<AgentChatTurn>>())
+        var retry: Pair<String, ReviewAgent>? = null
+
+        override fun folders() = folderRows
+        override fun sessions(folderId: String) = sessionRows.map { rows -> rows.filter { it.folderId == folderId } }
+        override fun turns(sessionId: String) = transcripts.map { it[sessionId].orEmpty() }
+
+        override suspend fun createFolder(name: String) = AgentChatFolder("folder", name).also { folderRows.value += it }
+        override suspend fun createSession(folderId: String, title: String) =
+            AgentChatSession("${sessionRows.value.size}", folderId, title).also { sessionRows.value += it }
+
+        override suspend fun renameFolder(folderId: String, name: String) = error("Unexpected rename")
+        override suspend fun renameSession(sessionId: String, title: String) = error("Unexpected rename")
+
+        override suspend fun send(sessionId: String, agents: List<ReviewAgent>, question: String) {
+            val replies = agents.associateWith { agent ->
+                if (agent == ReviewAgent.CODEX) AgentChatReply.Error(Failure.ReviewInterrupted)
+                else AgentChatReply.Answer("${agent.name}: $question")
+            }
+            transcripts.value = mapOf(sessionId to listOf(AgentChatTurn("turn", question, replies)))
+        }
+
+        override suspend fun retry(turnId: String, agent: ReviewAgent) {
+            retry = turnId to agent
+            transcripts.value = transcripts.value.mapValues { (_, turns) ->
+                turns.map { turn ->
+                    if (turn.id == turnId) turn.copy(replies = turn.replies + (agent to AgentChatReply.Answer("${agent.name}: ${turn.question}")))
+                    else turn
+                }
+            }
+        }
+    }
+
+    private class FixtureActions(
+        override val agentConnections: AgentConnections? = null,
+        override val agentChat: AgentChatLibrary? = null,
+    ) : DeskActions {
         var submitted: ReviewPreview? = null
         var submittedRoles: Map<ReviewAgent, String> = emptyMap()
         override suspend fun prepareReview(issueId: String, project: ReviewProjectKey, repositoryId: String) =

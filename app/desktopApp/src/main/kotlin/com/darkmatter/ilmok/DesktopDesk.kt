@@ -22,12 +22,14 @@ class DesktopDesk(
     private val developmentToken: String? = null,
     private val reviewRunner: CodeReviewRunner = DesktopReviewAgentRunner(),
     override val agentConnections: AgentConnections? = null,
+    chatRunner: AgentChatRunner? = null,
     private val notify: suspend (ReportRow, String) -> Unit,
 ) : DeskActions, AutoCloseable {
     private val dao = db.records()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
         status.value = AppFailure(Failure.Operation)
     })
+    override val agentChat: AgentChatLibrary? = chatRunner?.let { DesktopAgentChat(db.agentChatRecords(), it, scope) }
     private val switching = Mutex()
     private val account = MutableStateFlow("")
     val desk = MutableStateFlow(Desk())

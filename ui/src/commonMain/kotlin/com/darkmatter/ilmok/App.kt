@@ -16,7 +16,8 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 private enum class Page(val title: StringResource, val symbol: Symbol) {
-    Inbox(Res.string.inbox, Symbol.Inbox), Reports(Res.string.reports, Symbol.Reports), Settings(Res.string.settings, Symbol.Settings)
+    Inbox(Res.string.inbox, Symbol.Inbox), Reports(Res.string.reports, Symbol.Reports),
+    Chat(Res.string.agent_chat, Symbol.Spark), Settings(Res.string.settings, Symbol.Settings)
 }
 
 @Composable
@@ -28,13 +29,18 @@ fun App() {
 @Composable
 fun IlmokApp(
     desk: Desk, actions: DeskActions? = null, status: String = "",
-    formatTime: (Long) -> String = { it.toString() }, openReport: String? = null, onReportOpened: () -> Unit = {},
+    formatTime: (Long) -> String = { it.toString() }, openReport: String? = null,
+    navigationReset: Int = 0, onReportOpened: () -> Unit = {},
 ) {
     IlmokTheme {
+        val chatLibrary = actions?.agentChat
+        val connections = actions?.agentConnections
+        val chatAvailable = chatLibrary != null && connections != null
+        val chatNavigation = remember(chatLibrary) { AgentChatNavigation() }
         BoxWithConstraints(Modifier.fillMaxSize().safeContentPadding()) {
             val sidebar = maxWidth >= Layout.sidebarBreakpoint
             val split = maxWidth >= Layout.splitBreakpoint
-            key(desk.user?.id) {
+            key(desk.user?.id, navigationReset) {
                 var page by remember { mutableStateOf(Page.Inbox) }
                 var picked by remember { mutableStateOf(if (actions == null && split) desk.inbox.firstOrNull()?.id else null) }
                 var query by remember { mutableStateOf("") }
@@ -81,23 +87,26 @@ fun IlmokApp(
                 val title = when (page) {
                     Page.Inbox -> view.name.ifBlank { stringResource(Res.string.my_inbox) }
                     Page.Reports -> stringResource(Res.string.reports)
+                    Page.Chat -> stringResource(Res.string.agent_chat)
                     Page.Settings -> stringResource(Res.string.tracking_settings)
                 }
                 val go: (Page) -> Unit = { if (it == Page.Inbox) selectView("") else navigate(it) }
                 val edit: (() -> Unit)? = if (actions != null && desk.user != null) ({ editing = true }) else null
                 Row(Modifier.fillMaxSize()) {
                     if (sidebar) {
-                        Sidebar(navigation, page, selected, actions != null, unread, go, ::selectView, edit)
+                        Sidebar(navigation, page, selected, actions != null, chatAvailable, unread, go, ::selectView, edit)
                         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                     Column(Modifier.weight(1f).fillMaxHeight()) {
-                        if (!sidebar) CompactNavigation(navigation, page, selected, actions != null, unread, go, ::selectView, edit)
+                        if (!sidebar) CompactNavigation(navigation, page, selected, actions != null, chatAvailable, unread, go, ::selectView, edit)
                         Column(Modifier.fillMaxSize().padding(if (sidebar) Space.large else Space.medium),
                             verticalArrangement = Arrangement.spacedBy(Space.regular)) {
                             val banner = message.ifBlank { status }
                             if (banner.isNotEmpty()) Notice(banner)
                             if (page == Page.Settings && actions != null) {
                                 Settings(desk, actions, perform, formatTime)
+                            } else if (page == Page.Chat && connections != null && chatLibrary != null) {
+                                AgentChatWorkspace(chatNavigation, chatLibrary, connections, perform) { navigate(Page.Settings) }
                             } else {
                                 if (split || issue == null) {
                                     val subtitle = when {
@@ -167,7 +176,7 @@ private fun Brand() {
 
 @Composable
 private fun Sidebar(
-    desk: Desk, page: Page, selected: String, connectedApp: Boolean, unread: Int,
+    desk: Desk, page: Page, selected: String, connectedApp: Boolean, chatAvailable: Boolean, unread: Int,
     go: (Page) -> Unit, selectView: (String) -> Unit, edit: (() -> Unit)?,
 ) {
     Column(Modifier.width(Layout.sidebar).fillMaxHeight().background(MaterialTheme.colorScheme.surface).padding(Space.medium)) {
@@ -176,6 +185,7 @@ private fun Sidebar(
             Caption(stringResource(Res.string.workspace), Modifier.padding(start = Space.medium, top = Space.large, bottom = Space.small))
             NavItem(stringResource(Res.string.inbox), Symbol.Inbox, page == Page.Inbox && selected.isEmpty(), { go(Page.Inbox) })
             if (connectedApp) NavItem(stringResource(Res.string.reports), Symbol.Reports, page == Page.Reports, { go(Page.Reports) }, unread)
+            if (chatAvailable) NavItem(stringResource(Res.string.agent_chat), Symbol.Spark, page == Page.Chat, { go(Page.Chat) })
             if (desk.views.isNotEmpty() || edit != null) {
                 Row(Modifier.fillMaxWidth().padding(start = Space.medium, top = Space.large), verticalAlignment = Alignment.CenterVertically) {
                     Caption(stringResource(Res.string.saved_views), Modifier.weight(1f))
@@ -194,7 +204,7 @@ private fun Sidebar(
 
 @Composable
 private fun CompactNavigation(
-    desk: Desk, page: Page, selected: String, connectedApp: Boolean, unread: Int,
+    desk: Desk, page: Page, selected: String, connectedApp: Boolean, chatAvailable: Boolean, unread: Int,
     go: (Page) -> Unit, selectView: (String) -> Unit, edit: (() -> Unit)?,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -205,7 +215,7 @@ private fun CompactNavigation(
         Box {
             IconAction(stringResource(Res.string.open_navigation), Symbol.Menu) { open = true }
             DropdownMenu(open, { open = false }) {
-                val pages = if (connectedApp) Page.entries else listOf(Page.Inbox)
+                val pages = if (connectedApp) Page.entries.filter { it != Page.Chat || chatAvailable } else listOf(Page.Inbox)
                 pages.forEach { dest ->
                     DropdownMenuItem(text = { Text(stringResource(dest.title)) }, leadingIcon = { Glyph(dest.symbol) },
                         trailingIcon = { if (dest == Page.Reports && unread > 0) Tag(unread.toString(), Tone.Accent) },

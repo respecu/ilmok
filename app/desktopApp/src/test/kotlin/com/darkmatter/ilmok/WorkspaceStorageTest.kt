@@ -6,6 +6,7 @@ import androidx.sqlite.execSQL
 import com.darkmatter.ilmok.domain.*
 import com.darkmatter.ilmok.storage.*
 import java.nio.file.Files
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import kotlin.test.*
@@ -58,6 +59,35 @@ class WorkspaceStorageTest {
                 } finally { db.close() }
             }
         } finally { dir.toFile().deleteRecursively() }
+    }
+
+    @Test fun migrateV5CreatesChatLibraryWithoutLosingAsanaReportOrReview() = runBlocking {
+        val directory = Files.createTempDirectory("ilmok-v5-chat")
+        val path = directory.resolve("v5.db")
+        try {
+            BundledSQLiteDriver().open(path.toString()).use { connection ->
+                createSchema(connection, 5)
+                connection.execSQL("INSERT INTO Profile VALUES ('me','Fixture')")
+                connection.execSQL("INSERT INTO ActiveAccount VALUES (1,'me')")
+                connection.execSQL("INSERT INTO ReportRow VALUES ('me','issue','Example issue',NULL,'',10,1,'claimed')")
+                connection.execSQL("""INSERT INTO ReviewRequestRow VALUES
+                    ('review','me','asana','workspace','project','issue','repo','Example repo','/fixture/repo',
+                    'example-sha','Example title','Example description','Example instructions',10)""")
+                connection.execSQL("""INSERT INTO ReviewAttemptRow VALUES
+                    ('review','CODEX','Example role',1,'SUCCEEDED','Example review',NULL,10,11)""")
+            }
+            val db = IlmokDatabase.open(path)
+            try {
+                val records = db.records()
+                assertEquals("me", records.activeAccount())
+                assertTrue(records.desk("me").reports.single().read)
+                assertEquals("Example review", records.reviewRequest("me", "asana", "review")?.latestAttempts?.single()?.result)
+                val chats = db.agentChatRecords()
+                assertTrue(chats.folders().first().isEmpty())
+                chats.insert(AgentChatFolderRow("folder", "Planning"))
+                assertEquals("Planning", chats.folders().first().single().name)
+            } finally { db.close() }
+        } finally { directory.toFile().deleteRecursively() }
     }
 
     @Test fun bothV2ProfilesRestoreTheSameActiveAccount() = runBlocking {

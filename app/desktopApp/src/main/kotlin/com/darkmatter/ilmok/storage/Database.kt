@@ -90,13 +90,33 @@ data class RunRow(@PrimaryKey(autoGenerate = true) val id: Long = 0, val account
 @Database(entities = [ProjectRow::class, Observation::class, TaskRow::class, Membership::class, ReportRow::class,
     Origin::class, ViewRow::class, Profile::class, ActiveAccount::class, RunRow::class, InboxLocation::class,
     WorkspaceSelection::class, LocalRepositoryRow::class, ProjectReviewRow::class, ProjectRepositoryRow::class,
-    ReviewRequestRow::class, ReviewAttemptRow::class], version = 5, exportSchema = true)
+    ReviewRequestRow::class, ReviewAttemptRow::class, AgentChatFolderRow::class, AgentChatSessionRow::class,
+    AgentChatTurnRow::class, AgentChatReplyRow::class], version = 6, exportSchema = true)
 abstract class IlmokDatabase : RoomDatabase() {
     abstract fun records(): Records
+    abstract fun agentChatRecords(): AgentChatRecords
     companion object {
         fun open(path: Path) = Room.databaseBuilder<IlmokDatabase>(path.toAbsolutePath().toString())
-            .addMigrations(migrateWorkspaces, migrateProfileSelection, migrateTaskFields, migrateCodeReview)
+            .addMigrations(migrateWorkspaces, migrateProfileSelection, migrateTaskFields, migrateCodeReview, migrateAgentChat)
             .setDriver(BundledSQLiteDriver()).build()
+
+        private val migrateAgentChat = object : Migration(5, 6) {
+            override fun migrate(connection: SQLiteConnection) = with(connection) {
+                execSQL("CREATE TABLE AgentChatFolderRow (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL)")
+                execSQL("""CREATE TABLE AgentChatSessionRow (
+                    id TEXT NOT NULL PRIMARY KEY, folderId TEXT NOT NULL, title TEXT NOT NULL,
+                    FOREIGN KEY(folderId) REFERENCES AgentChatFolderRow(id) ON DELETE CASCADE)""")
+                execSQL("CREATE INDEX index_AgentChatSessionRow_folderId ON AgentChatSessionRow(folderId)")
+                execSQL("""CREATE TABLE AgentChatTurnRow (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, id TEXT NOT NULL, sessionId TEXT NOT NULL, question TEXT NOT NULL,
+                    FOREIGN KEY(sessionId) REFERENCES AgentChatSessionRow(id) ON DELETE CASCADE)""")
+                execSQL("CREATE UNIQUE INDEX index_AgentChatTurnRow_id ON AgentChatTurnRow(id)")
+                execSQL("CREATE INDEX index_AgentChatTurnRow_sessionId_sequence ON AgentChatTurnRow(sessionId,sequence)")
+                execSQL("""CREATE TABLE AgentChatReplyRow (
+                    turnId TEXT NOT NULL, agent TEXT NOT NULL, historySequences TEXT NOT NULL, answer TEXT, failure TEXT,
+                    PRIMARY KEY(turnId,agent), FOREIGN KEY(turnId) REFERENCES AgentChatTurnRow(id) ON DELETE CASCADE)""")
+            }
+        }
 
         private val migrateCodeReview = object : Migration(4, 5) {
             override fun migrate(connection: SQLiteConnection) = with(connection) {

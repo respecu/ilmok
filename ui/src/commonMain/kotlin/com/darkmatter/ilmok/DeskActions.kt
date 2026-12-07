@@ -2,6 +2,7 @@ package com.darkmatter.ilmok
 
 import com.darkmatter.ilmok.domain.*
 import com.darkmatter.ilmok.asana.AsanaFields
+import com.darkmatter.ilmok.application.AgentChatLibrary
 import com.darkmatter.ilmok.application.AppFailure
 import com.darkmatter.ilmok.application.Failure
 
@@ -20,6 +21,7 @@ interface ReviewActions {
 
 interface DeskActions : ReviewActions {
     val agentConnections: AgentConnections? get() = null
+    val agentChat: AgentChatLibrary? get() = null
 
     suspend fun connect(token: String)
     suspend fun workspaces(): List<Ref>

@@ -13,6 +13,7 @@ private fun Failure.resource() = when (this) {
     Failure.AgentPathInvalid -> Res.string.agent_path_invalid
     Failure.AgentSettingsRead -> Res.string.agent_settings_read_error
     Failure.AgentSettingsWrite -> Res.string.agent_settings_write_error
+    Failure.AgentChatBusy -> Res.string.agent_chat_busy
     Failure.CredentialWrite -> Res.string.vault_write
     Failure.Popup -> Res.string.popup_failed
     Failure.Reassigned -> Res.string.not_assigned
@@ -58,6 +59,13 @@ internal suspend fun describeReview(error: Throwable): String {
     val resource = failure.reason.reviewResource()
     return failure.argument?.let { getString(resource, it) } ?: getString(resource)
 }
+
+@Composable
+internal fun agentChatFailureMessage(reason: Failure): String = stringResource(when (reason) {
+    Failure.CliUnsupported -> Res.string.agent_chat_cli_unsupported
+    Failure.ReviewInterrupted -> Res.string.agent_chat_interrupted
+    else -> reason.reviewResource()
+})
 
 suspend fun describe(error: Throwable, fallback: Failure = Failure.Operation): String {
     val failure = error as? AppFailure

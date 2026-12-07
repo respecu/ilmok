@@ -163,7 +163,7 @@ internal fun agentEnvironment(agent: ReviewAgent): Set<String> =
     processEnvironment + setOf("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
         "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR") + when (agent) {
         ReviewAgent.CLAUDE -> setOf("CLAUDE_CONFIG_DIR")
-        ReviewAgent.CODEX -> setOf("CODEX_HOME")
+        ReviewAgent.CODEX -> setOf("CODEX_HOME", "SYSTEMDRIVE")
         ReviewAgent.ANTIGRAVITY -> emptySet()
     }
 
